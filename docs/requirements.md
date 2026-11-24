@@ -1,10 +1,10 @@
-# PayLink — Phase 1 Requirements Pack (Review Draft)
+# PayLink - Phase 1 Requirements
 
-> **Status: DRAFT — requires human review and team agreement.** Based on the course *PayLink Year Work Project — Student Brief*, sections 2–4. This is an AI-assisted review draft, **not verified implementation evidence or team approval**. Proposed decisions remain open until reviewed by the team. The team must review each criterion, record real corrections, and export the reviewed requirements into the Phase 1 PDF.
+Status: Draft for team review.
 
 ## 1. Problem summary
 
-PayLink is a simulated Egyptian bill-payment and wallet backend. Customers and agents pay bills for several external billers from digital wallets. The platform must safely reserve funds, handle timeouts and duplicate messages, prevent negative wallet balances, calculate fees and commissions, notify customers, and reconcile payment records against biller settlement files. It must be structured so that a new biller or protocol version does not require changes throughout the payment core.
+PayLink is a simulated Egyptian wallet and bill-payment backend for customers and agents. It handles bill inquiry, fees, payment processing, notifications and settlement reconciliation. The system must protect wallet funds, prevent duplicate charges and support new billers without changing the payment core.
 
 ## 2. Stakeholders
 
@@ -21,323 +21,202 @@ PayLink is a simulated Egyptian bill-payment and wallet backend. Customers and a
 
 ## 3. Functional requirements and user stories
 
-**Traceability:** Each `US-nn` maps to the course-brief `FR-nn`. Priorities are copied from the brief. All acceptance criteria are proposed translations into testable behavior. Items that remain ambiguous are listed in section 6.
+Each user story maps to the corresponding functional requirement in the project brief. Open decisions are listed in Section 6.
 
 ### US-01 — Register basic account (`FR-1`, **Must**)
 
-**User story:** As a customer, I want to register for PayLink so that I can use the wallet and bill-payment services.
+As a customer, I want to register so that I can use PayLink.
 
-- **Given** I am a new customer with valid registration data,
-  **When** I register successfully,
-  **Then** the system creates a customer account with the Basic verification level.
+- **Given** a new customer provides valid registration data, **When** registration succeeds, **Then** a Basic customer account is created.
 
 ### US-02 — Upgrade verification (`FR-2`, **Should**)
 
-**User story:** As a customer, I want to upgrade my verification level so that I can use the higher daily payment limit.
+As a customer, I want to become Verified so that I can use a higher daily limit.
 
-- **Given** my account has completed the required verification process,
-  **When** the upgrade is approved,
-  **Then** my level becomes Verified and the configured 30,000 EGP daily limit applies.
+- **Given** the required verification is complete, **When** the upgrade is approved, **Then** the level becomes Verified and the 30,000 EGP daily limit applies.
 
 ### US-03 — View wallet balances and history (`FR-3`, **Must**)
 
-**User story:** As a customer, I want to see my available and held balances and wallet history so that I understand where my money is.
+As a customer, I want to view my wallet balances and history so that I can track my money.
 
-- **Given** I own a wallet with recorded ledger movements and active holds,
-  **When** I request my wallet details,
-  **Then** the system shows available balance, held balance, and transaction history consistent with the ledger.
+- **Given** a customer owns a wallet, **When** they request its details, **Then** the available balance, held balance and history match the ledger.
 
 ### US-04 — Top up wallet (`FR-4`, **Must**)
 
-**User story:** As a customer, I want to top up my wallet using a simulated card or agent cash so that I can pay bills.
+As a customer, I want to top up my wallet so that I can pay bills.
 
-- **Given** I provide valid top-up details through a supported simulated funding method,
-  **When** the top-up succeeds,
-  **Then** the wallet funds are increased through a recorded ledger movement.
+- **Given** valid simulated card or agent cash funding details are provided, **When** the top-up succeeds, **Then** the wallet is credited through a ledger entry.
 
 ### US-05 — Record every balance movement (`FR-5`, **Must**)
 
-**User story:** As an auditor, I want every wallet balance change recorded as a ledger entry so that money movements can be traced.
+As an auditor, I want all wallet movements recorded so that I can trace funds.
 
-- **Given** a wallet credit, debit, hold, or release is executed,
-  **When** the operation commits,
-  **Then** the corresponding ledger entries exist and balances are derived from those entries, not overwritten directly.
+- **Given** a credit, debit, hold or release occurs, **When** the operation commits, **Then** ledger entries record the movement and balances are derived from them.
 
 ### US-06 — Manage billers and services (`FR-6`, **Must**)
 
-**User story:** As an administrator, I want to add, edit, or disable billers and services so that the catalog reflects supported offerings.
+As an administrator, I want to manage billers and services so that the catalog stays up to date.
 
-- **Given** I am authorized as an administrator,
-  **When** I create, update, or disable a biller/service,
-  **Then** the catalog reflects the change and disabled services cannot be selected for new payments.
+- **Given** an authorized administrator adds, edits or disables a biller or service, **When** the change is saved, **Then** the catalog is updated and disabled billers or services cannot be selected for new payments.
 
 ### US-07 — Browse billers and inputs (`FR-7`, **Must**)
 
-**User story:** As a customer, I want to browse available billers and their required input fields so that I can enter the right information.
+As a customer, I want to browse services and their required inputs so that I can enter the correct details.
 
-- **Given** billers and services are configured,
-  **When** I view the catalog,
-  **Then** the system lists enabled offerings with their required input fields, such as meter or phone number.
+- **Given** the catalog is configured, **When** a customer browses it, **Then** enabled services of enabled billers appear with their required inputs.
 
 ### US-08 — Inquire about bill and show total (`FR-8`, **Must**)
 
-**User story:** As a customer, I want to inquire about a bill and see its amount, fee, and total before paying so that I know the full cost.
+As a customer, I want to see the bill amount, fee and total before paying so that I know the cost.
 
-- **Given** the chosen biller supports inquiry and I provide its required reference,
-  **When** the inquiry succeeds,
-  **Then** the bill amount, configured service fee, and sum are displayed before payment confirmation.
+- **Given** the biller supports inquiry and the required reference is provided, **When** inquiry succeeds, **Then** the amount, fee and total are shown before confirmation.
 
 ### US-09 — Pay a bill using wallet (`FR-9`, **Must**)
 
-**User story:** As a customer, I want to pay a bill from my wallet so that I can settle my obligation remotely.
+As a customer, I want to pay bills from my wallet so that I can settle them online.
 
-**AC-1:**
-- **Given** the bill is valid, the wallet has sufficient available funds, and the checks pass,
-  **When** I confirm payment,
-  **Then** PayLink reserves the total amount before sending a payment request to the biller.
-
-**AC-2:**
-- **Given** the biller confirms payment,
-  **When** PayLink processes the confirmation,
-  **Then** the payment becomes Completed and the reserved money is finalized exactly once.
-
-**AC-3 — Insufficient combined funds (hard case 4):**
-- **Given** two distinct concurrent payment requests whose combined total exceeds the available balance, but either request can be funded individually and all other checks pass,
-  **When** PayLink processes the requests,
-  **Then** only one may reserve funds and complete if the biller confirms; the other is Rejected and the wallet never has a negative balance.
-
-**AC-4 — Blocked account:**
-- **Given** an account is blocked,
-  **When** it attempts a payment,
-  **Then** the payment is rejected before funds are held.
+- **Given** a valid bill, sufficient funds and successful checks, **When** the customer confirms payment, **Then** the total is held before the biller request is sent.
+- **Given** the biller confirms payment, **When** confirmation is processed, **Then** the payment becomes Completed, the hold is consumed once, fee income is recorded and agent commission is credited if applicable.
+- **Given** two distinct concurrent payments can each be funded but their combined total exceeds available funds, with other checks passing, **When** both are processed, **Then** one reserves funds and completes if confirmed; the other is Rejected, with no negative balance.
+- **Given** an account is blocked, **When** it attempts payment, **Then** the payment is Rejected before any hold.
 
 ### US-10 — Prevent duplicate requests (`FR-10`, **Must**)
 
-**User story:** As a customer, I want repeating a payment request to have the effect of one request so that I am not charged twice.
+As a customer, I want repeated requests handled once so that I am not charged twice.
 
-**AC-1:**
-- **Given** a request with an idempotency key already has a recorded result,
-  **When** the same request is submitted again with that key,
-  **Then** the original result is returned without creating a second payment or charge.
-
-**AC-2:**
-- **Given** two identical requests with the same idempotency key arrive concurrently,
-  **When** they are processed,
-  **Then** at most one payment and one charge are created.
+- **Given** a request has a recorded result, **When** the identical request is retried with the same idempotency key, **Then** the original result is returned without another payment or charge.
+- **Given** identical requests with the same key arrive concurrently, **When** both are processed, **Then** at most one payment and charge are created.
 
 ### US-11 — Enforce payment life cycle (`FR-11`, **Must**)
 
-**User story:** As a support employee, I want payments to follow permitted state transitions so that status and money handling remain consistent.
+As a support employee, I want valid payment states so that I can track payments correctly.
 
-**AC-1:**
-- **Given** a payment has a current state,
-  **When** an event requests one of the permitted transitions in section 2.5,
-  **Then** the corresponding next state is recorded once.
-
-**AC-2:**
-- **Given** an event requests a transition not listed in section 2.5,
-  **When** the transition is evaluated,
-  **Then** the system rejects the invalid transition without changing payment state.
+- **Given** a payment is in a valid state, **When** an allowed transition occurs, **Then** the next state is recorded once.
+- **Given** an invalid transition is requested, **When** the system checks it, **Then** the transition is rejected and the state remains unchanged.
 
 ### US-12 — Hold and release wallet funds (`FR-12`, **Must**)
 
-**User story:** As a customer, I want funds held during a payment and released after confirmed failure so that money is not lost.
+As a customer, I want funds held and released on confirmed failure so that I do not lose money.
 
-**AC-1:**
-- **Given** my payment passed validation and I have sufficient available funds,
-  **When** PayLink prepares to call the biller,
-  **Then** it moves the total from available to held and records the movement.
-
-**AC-2:**
-- **Given** the biller has confirmed refusal or reconciliation establishes that no payment was received, and the payment is Failed,
-  **When** PayLink releases the hold,
-  **Then** the held money returns to available and the payment follows the Failed-to-Refunded transition.
+- **Given** validation passes and funds are sufficient, **When** the biller call is prepared, **Then** the total moves from available to held and the ledger records it.
+- **Given** a payment is Failed after confirmed refusal or reconciliation confirms no payment was received, **When** the hold is released, **Then** the money returns to available and the payment becomes Refunded.
 
 ### US-13 — Handle unknown outcomes and retries (`FR-13`, **Must**)
 
-**User story:** As a customer, I want a timed-out payment to remain safely pending while PayLink checks its outcome so that I am not incorrectly charged or refunded.
+As a customer, I want timed-out payments checked safely so that I am not incorrectly charged or refunded.
 
-**AC-1:**
-- **Given** a live-biller payment has been sent and its funds are held,
-  **When** no biller confirmation arrives within 10 seconds,
-  **Then** the payment enters Unknown, the customer is informed it is processing, and the funds remain held.
-
-**AC-2:**
-- **Given** a payment is Unknown,
-  **When** the configured retry times occur,
-  **Then** PayLink re-queries the biller up to three times, after 1, 5, and 15 minutes.
-
-**AC-3:**
-- **Given** all three re-queries fail to establish the outcome,
-  **When** the retry schedule ends,
-  **Then** the payment remains unresolved while awaiting reconciliation; funds are not automatically refunded.
-
-**AC-4 — Confirmed outcome:**
-- **Given** the payment is Unknown,
-  **When** a callback, re-query, or settlement file establishes the final outcome,
-  **Then** confirmation moves it to Completed, while confirmed refusal or absence of payment moves it to Failed, followed by hold release to Refunded. The same financial effect must not be applied twice.
+- **Given** a live-biller payment was sent with funds held, **When** no response arrives within 10 seconds, **Then** the payment becomes Unknown, the customer is informed it is processing and funds stay held.
+- **Given** a payment is Unknown, **When** retry times arrive, **Then** the biller is re-queried up to three times after 1, 5 and 15 minutes.
+- **Given** all three re-queries are inconclusive, **When** retries end, **Then** the payment awaits reconciliation without automatic refund.
+- **Given** a payment is Unknown, **When** a callback, re-query or settlement establishes the outcome, **Then** confirmation leads to Completed; confirmed refusal or absence leads to Failed then Refunded, with financial effects applied once.
 
 ### US-14 — Process asynchronous callbacks once (`FR-14`, **Must**)
 
-**User story:** As a customer, I want asynchronous top-up confirmations processed correctly so that repeated callbacks cannot cause duplicate charges.
+As a customer, I want asynchronous confirmations processed once so that callbacks do not duplicate charges.
 
-**AC-1:**
-- **Given** a TopUpNet payment is awaiting its final outcome,
-  **When** TopUpNet sends a valid success or failure callback,
-  **Then** the payment processes the callback using permitted state transitions.
-
-**AC-2:**
-- **Given** TopUpNet has already sent a success callback for a payment,
-  **When** an identical callback arrives again,
-  **Then** the second callback is ignored for monetary effects and logged.
+- **Given** a TopUpNet payment awaits its final outcome, **When** a valid success or failure callback arrives, **Then** the payment follows the allowed state transitions.
+- **Given** a success callback was already received, **When** an identical callback arrives, **Then** the duplicate is logged and causes no further financial effect.
 
 ### US-15 — Support multiple biller protocols (`FR-15`, **Must**)
 
-**User story:** As a product administrator, I want PayLink to integrate with different billers so that customers can pay different services.
+As an administrator, I want different billers supported so that customers can pay different services.
 
-- **Given** ElectroCo, AquaCo, and TopUpNet mock services are configured,
-  **When** the system performs biller-specific interactions,
-  **Then** ElectroCo is handled as REST/JSON, AquaCo as SOAP-style XML, and TopUpNet with an asynchronous callback without leaking protocol details into the payment core.
-
-**AC-2 — Extensibility:**
-- **Given** a new biller must be integrated,
-  **When** the integration is added,
-  **Then** changes are confined to the Biller Integration module and configuration, without changing existing core modules. The Phase 2 ElectroCo API v2 change must likewise be isolated to its integration.
+- **Given** the three mock billers are configured, **When** PayLink communicates with them, **Then** ElectroCo uses REST/JSON, AquaCo SOAP-style XML and TopUpNet asynchronous REST callbacks, with protocol details kept outside the payment core.
+- **Given** a new biller or ElectroCo API v2 must be supported, **When** the integration is added or updated, **Then** only Biller Integration and configuration change.
 
 ### US-16 — Calculate configured fees and promotions (`FR-16`, **Must**)
 
-**User story:** As a customer, I want correct service fees and eligible promotions so that my payment total is accurate.
+As a customer, I want the correct fee and promotions so that I pay the right total.
 
-**AC-1:**
-- **Given** a supported service and payment amount are selected,
-  **When** PayLink quotes the payment,
-  **Then** it uses the configured fixed, percentage, or tiered fee rule as applicable.
-
-**AC-2:**
-- **Given** the request occurs during an active promotion period for the selected biller,
-  **When** the payment fee is calculated,
-  **Then** the service fee is zero for that eligible biller.
+- **Given** a supported service and amount are selected, **When** PayLink calculates the quote, **Then** the configured fixed, percentage or tiered fee applies.
+- **Given** a promotion is active for the selected biller, **When** the fee is calculated, **Then** the fee is zero.
 
 ### US-17 — Agent-assisted payment and commission (`FR-17`, **Should**)
 
-**User story:** As an agent, I want to make payments on behalf of customers and receive commission so that I can offer bill-payment services.
+As an agent, I want to pay for customers and earn commission so that I can offer payment services.
 
-- **Given** I am an authorized agent and a valid agent-assisted payment is completed,
-  **When** PayLink finalizes the payment,
-  **Then** a commission equal to 40% of the service fee is recorded and credited to my agent wallet.
+- **Given** an authorized agent has a valid completed agent-assisted payment, **When** PayLink finalizes it, **Then** 40% of the service fee is recorded and credited to the agent wallet.
 
 ### US-18 — Reject out-of-limit payments (`FR-18`, **Must**)
 
-**User story:** As a customer, I want clear feedback when a payment exceeds a limit so that I know why it was rejected.
+As a customer, I want clear limit errors so that I know why a payment was rejected.
 
-- **Given** a payment amount is outside the configured 5–10,000 EGP single-payment range, or exceeds the customer daily limit,
-  **When** I attempt the payment,
-  **Then** the system rejects it with a clear reason before any funds are held.
+- **Given** a payment falls outside the configured 5–10,000 EGP range or exceeds the daily limit, **When** payment is attempted, **Then** it is rejected with a clear reason before funds are held.
 
 ### US-19 — Enforce payment velocity (`FR-19`, **Should**)
 
-**User story:** As a fraud analyst, I want excessive payment attempts temporarily blocked so that suspicious activity is limited.
+As an operations employee, I want excessive payment activity blocked so that abuse is limited.
 
-- **Given** more than five payment attempts occur for an account within 60 seconds,
-  **When** the velocity rule is evaluated,
-  **Then** the account is blocked from payments for 10 minutes as specified.
+- **Given** more than five payment attempts occur from an account within 60 seconds, **When** the velocity rule runs, **Then** the account is blocked from payments for 10 minutes.
 
 ### US-20 — Search payment by reference (`FR-20`, **Must**)
 
-**User story:** As a support employee, I want to search by payment reference and inspect its history so that I can investigate problems.
+As a support employee, I want to search payments by reference so that I can investigate issues.
 
-- **Given** a payment exists with a unique reference,
-  **When** an authorized support employee searches for it,
-  **Then** the system returns its current state and full recorded history.
+- **Given** a payment exists, **When** authorized support searches by its reference, **Then** the current state and full recorded history are returned.
 
 ### US-21 — Block or unblock accounts (`FR-21`, **Should**)
 
-**User story:** As a support employee, I want to block and unblock accounts so that I can respond to security or support issues.
+As a support employee, I want to block or unblock accounts so that I can respond to issues.
 
-- **Given** I am an authorized support employee,
-  **When** I block or unblock an account,
-  **Then** the account status changes and the action is recorded in the audit log.
+- **Given** an authorized support employee requests a block or unblock, **When** the action succeeds, **Then** the account status changes and the action is audited.
 
 ### US-22 — Notify on completion or failure (`FR-22`, **Must**)
 
-**User story:** As a customer, I want SMS and push notifications when payments complete or fail so that I know the outcome.
+As a customer, I want SMS and push notifications so that I know the payment outcome.
 
-- **Given** a payment becomes Completed or Failed,
-  **When** the state change is recorded,
-  **Then** SMS and push notifications are requested without undoing a successful payment if notification delivery fails. A biller refusal notification provides a clear reason.
+- **Given** a payment becomes Completed or Failed, **When** the state change is recorded, **Then** SMS and push notifications are requested, with a clear reason for biller refusal; notification failure does not undo successful payment.
 
 ### US-23 — Retry failed notifications (`FR-23`, **Should**)
 
-**User story:** As an operations employee, I want failed notifications retried so that transient delivery failures are handled.
+As an operations employee, I want failed notifications retried so that temporary outages can be handled.
 
-- **Given** an SMS or email cannot be delivered,
-  **When** notification retry handling runs,
-  **Then** the system retries up to three times and marks the notification Undelivered if all attempts fail.
+- **Given** SMS or email delivery fails, **When** retry processing runs, **Then** delivery is retried up to three times and marked Undelivered if all fail.
 
 ### US-24 — Edit configurable fees and limits (`FR-24`, **Should**)
 
-**User story:** As an administrator, I want to edit fee and limit settings without redeployment so that rules can be updated safely.
+As an administrator, I want to update fees and limits so that rules can change without redeployment.
 
-- **Given** I am authorized to change supported configuration values,
-  **When** I save a valid fee or limit configuration change,
-  **Then** new eligible calculations use the updated configuration without redeploying the app.
+- **Given** an administrator is authorized to change settings, **When** a valid fee or limit change is saved, **Then** new eligible calculations use the updated settings without redeployment.
 
 ### US-25 — Audit financial and admin actions (`FR-25`, **Must**)
 
-**User story:** As an auditor, I want every money movement and administrative action logged so that changes are attributable and traceable.
+As an auditor, I want money movements and admin actions logged so that I can trace changes.
 
-- **Given** a money movement or authorized administrative action occurs,
-  **When** the action is recorded,
-  **Then** an audit entry identifies who acted, when, what changed, and why.
+- **Given** a money movement or authorized admin action occurs, **When** it is recorded, **Then** the audit entry shows who, when, what and why.
 
 ### US-26 — Reconcile biller settlements (`FR-26`, **Should**)
 
-**User story:** As a support employee, I want a daily reconciliation report comparing PayLink with the biller settlement file so that discrepancies can be reviewed.
+As a support employee, I want daily reconciliation reports so that I can investigate discrepancies.
 
-**AC-1:**
-- **Given** a biller settlement file is available,
-  **When** the daily reconciliation job compares it with PayLink records,
-  **Then** mismatches are flagged in a report. An Unknown payment may be resolved through the permitted state transitions when the settlement evidence establishes its outcome; discrepancies involving a previously Failed payment must be flagged for support review.
-
-**AC-2:**
-- **Given** a settlement file claims a payment was received but PayLink recorded it as Failed,
-  **When** the records are compared,
-  **Then** the discrepancy is flagged for support review.
+- **Given** a settlement file is available, **When** the daily job compares it with PayLink records, **Then** mismatches are reported; confirmed Unknown outcomes follow allowed transitions and contradictions involving Failed payments are flagged for support.
+- **Given** a settlement file reports payment received but PayLink recorded Failed, **When** the records are compared, **Then** the discrepancy is flagged for support.
 
 ### US-27 — Request and approve completed-payment refund (`FR-27`, **Could**)
 
-**User story:** As a customer, I want to request a refund of a completed payment so that support can review it.
+As a customer, I want to request a refund of a completed payment so that support can review it.
 
-**AC-1:**
-- **Given** I have a completed payment,
-  **When** I request a refund,
-  **Then** the request is recorded for support review rather than changing the payment state automatically.
-
-**AC-2:**
-- **Given** a support employee reviews the request,
-  **When** a decision is made,
-  **Then** the approval or rejection is recorded; the exact financial and state-transition mechanism requires clarification (AMB-04).
+- **Given** a customer has a completed payment, **When** they request a refund, **Then** the request is recorded for support without automatically changing payment state.
+- **Given** support reviews the request, **When** a decision is made, **Then** approval or rejection is recorded; financial handling remains open (AMB-04).
 
 ### US-28 — View daily operational totals (`FR-28`, **Could**)
 
-**User story:** As an administrator, I want to view daily payment and fee metrics so that I can monitor the platform.
+As an administrator, I want daily payment totals so that I can monitor operations.
 
-- **Given** a day is selected for reporting,
-  **When** I request the daily report,
-  **Then** it shows payment totals, fees earned, commissions paid, and failure counts per biller, including zero values where applicable.
+- **Given** a reporting day is selected, **When** the administrator requests the report, **Then** payment totals, fees, commissions and failure counts per biller are shown, including zeros.
 
 ## 4. Measurable non-functional requirements
 
-| ID | Quality | Target | How it will be measured | Actual status |
-|---|---|---|---|---|
-| NFR-01 | Correctness | Zero double charges and zero negative wallet balances in duplicate-request and concurrent-payment automated tests. | Run the brief’s hard-case tests #1 and #4. Assert zero duplicate charges and no balance < 0. | Not yet measured — measurement planned; see Phase 1 clarification below. |
-| NFR-02 | Performance | Sustain 100 payments per second for 60 seconds against mock billers. | Load test with configured mock billers; report succeeded requests, sustained throughput and errors. | Not yet measured — measurement planned; see Phase 1 clarification below. |
-| NFR-03 | Resilience | An outage of one biller does not prevent payment attempts to other healthy billers. | Make one mock biller unavailable and verify payments for another mock biller continue. | Not yet measured — measurement planned; see Phase 1 clarification below. |
-| NFR-04 | Modifiability | Adding a new biller changes only Biller Integration and configuration. | Add a test biller; compare file-change list to allowed integration/config scope. | Not yet measured — measurement planned; see Phase 1 clarification below. |
-| NFR-05 | Auditability | 100% of money movements have audit records identifying who, when and why. | Sample/automate full comparison between recorded money movements and audit rows. | Not yet measured — measurement planned; see Phase 1 clarification below. |
-| NFR-06 | Testability | At least 70% line coverage for domain logic, measured in CI. | Run the unit-test coverage reporter in GitHub Actions; publish domain coverage. | Not yet measured — measurement planned; see Phase 1 clarification below. |
+| ID | Quality | Target | Measurement |
+|---|---|---|---|
+| NFR-01 | Correctness | Zero double charges and zero negative wallet balances in duplicate-request and concurrent-payment automated tests. | Run the brief’s hard-case tests #1 and #4. Assert zero duplicate charges and no balance < 0. |
+| NFR-02 | Performance | Sustain 100 payments per second for 60 seconds against mock billers. | Load test with configured mock billers; report succeeded requests, sustained throughput and errors. |
+| NFR-03 | Resilience | An outage of one biller does not prevent payment attempts to other healthy billers. | Make one mock biller unavailable and verify payments for another mock biller continue. |
+| NFR-04 | Modifiability | Adding a new biller changes only Biller Integration and configuration. | Add a test biller; compare file-change list to allowed integration/config scope. |
+| NFR-05 | Auditability | 100% of money movements have audit records identifying who, when and why. | Compare all recorded money movements with their audit rows. |
+| NFR-06 | Testability | At least 70% line coverage for domain logic, measured in CI. | Run the unit-test coverage reporter in GitHub Actions; publish domain coverage. |
 
-**Phase 1 measurement clarification:** Section 3.3 says to choose and measure at least six NFRs in Phase 1, while section 4 defines the Phase 1 application as a skeleton. The six targets above are retained exactly as specified, with measurement methods and no invented results. Ask the TA whether measurement plans plus available skeleton evidence satisfy Phase 1, or whether additional prototype measurements are required. Actual full-system measurements must be produced during implementation. The Phase 2 deliverables require domain-logic coverage **above** 70%; meet that stricter threshold in the final system.
+Measurement status: pending. Section 3.3 requires Phase 1 measurement, but Section 4 calls for an application skeleton; confirm the expected evidence with the TA. Final domain coverage must exceed 70%.
 
 ## 5. Business rules and required edge cases
 
@@ -373,50 +252,53 @@ Rules below come from sections 2.5–2.7 of the brief and should be placed in ap
 | HC-07 Settlement lists payment recorded as Failed | US-26 | Discrepancy flagged for support |
 | HC-08 Add new biller | US-15, NFR-04 | Only integration and configuration change |
 
-These are planned acceptance tests, not test results.
+Test status: pending.
 
 ## 6. Ambiguities, proposed options and decisions
 
-**Important:** Do not label proposed options as instructor-approved decisions. Record who approved each final decision and when. Additional assumptions require team agreement or clarification from the TA.
+The following decisions are open until agreed by the team or clarified by the TA.
 
 | ID | Open question / ambiguity | Possible decision to evaluate | Status |
 |---|---|---|---|
-| AMB-01 | What happens when an idempotency key is reused with different payment details? | Reject it with a clear conflict/error rather than treating it as a different payment. | Open — confirm |
-| AMB-02 | What does TopUpNet’s initial `accepted` response mean in the payment state model? | Treat it as non-final; do not mark Completed until final callback or confirmed inquiry. Clarify timeout mapping. | Open — confirm |
-| AMB-03 | Is the 5–10,000 EGP single-payment range applied to bill amount or bill amount plus fee? How are percentages rounded? | Specify exact rounding and eligibility basis before implementing fee validation. | Open — confirm |
-| AMB-04 | FR-27 requests a refund of a Completed payment, yet the brief declares Completed final; how is a post-completion refund represented? | Model a separate refund request/financial operation without illegally changing the original payment state. | Open — confirm |
-| AMB-05 | Does the Failed → Refunded transition represent automatic hold release after confirmed refusal? What does refund mean in this path? | Document the release as an auditable wallet movement and the exact event moving to Refunded. | Open — confirm |
-| AMB-06 | For an Unknown payment, what triggers and schedules re-queries; what is the action after three unanswered attempts? | Follow 1/5/15-minute re-query schedule and wait for reconciliation; do not auto-refund Unknown. Transport queue is an implementation choice. | Source behavior specified; mechanism open |
-| AMB-07 | Which role can view or change which accounts, transactions and wallet settings? | Define a minimum access-control matrix; do not assume support can perform administrator actions. | Open — confirm |
-| AMB-08 | What exactly counts as a payment attempt for the velocity rule, and how long does the block apply? | Agree on the counting event and block-start timestamp. | Open — confirm |
-| AMB-09 | How should a confirmed biller response received after PayLink first marked a payment Failed be handled? | Do not silently rewrite terminal states; flag settlement discrepancy and require support investigation. | Open — confirm |
-| AMB-10 | What is the final framework and relational database? | Agree on a team-selected stack and freeze the language/framework for Phase 1. | Open — team choice |
-| AMB-11 | What verification workflow is required to upgrade Basic accounts? | Keep verification simulated and minimal; do not introduce document uploads without agreement. | Open — confirm |
-| AMB-12 | Which wallet funds agent-assisted payments, and how is the customer identified? | Clarify the payer wallet, beneficiary and commission recipient before finalizing relationships. | Open — confirm |
-| AMB-13 | Which fee applies if a fee rule or promotion changes between inquiry and payment? | Store actual applied amount, fee and commission with the payment; agree on quote validity and recalculation behavior. | Open — confirm |
-| AMB-14 | How should the Phase 1 NFR measurement instruction be satisfied with only an application skeleton? | Retain all six targets, document methods and collect only genuine available evidence; ask TA about expected Phase 1 measurement. | Open — TA clarification |
-| AMB-15 | How should daily limits count pending/failed payments and fees, and how is the day boundary defined? | Agree on what counts toward the limit and the business time zone. | Open — confirm |
+| AMB-01 | Reused key with different payment details | Reject with a conflict. | Open |
+| AMB-02 | TopUpNet Accepted response and timeout | Accepted is non-final; clarify timeout mapping. | Open |
+| AMB-03 | Single-payment limit basis and rounding | Decide bill amount vs total and percentage rounding. | Open |
+| AMB-04 | Refund after Completed (FR-27) | Separate refund operation; keep Completed final. | Open |
+| AMB-05 | Failed-to-Refunded trigger | Release the hold after confirmed failure; clarify the exact event. | Open |
+| AMB-06 | Unknown re-query scheduling | Use 1/5/15-minute schedule then reconciliation; choose queue mechanism. | Mechanism open |
+| AMB-07 | Access control | Agree on permitted actions per role. | Open |
+| AMB-08 | Velocity counting and block start | Agree on counted events and block-start timestamp. | Open |
+| AMB-09 | Late confirmation after Failed | Flag a discrepancy for support; do not rewrite terminal states. | Open |
+| AMB-10 | Technology stack | Agree on framework/database and freeze language/framework. | Team decision |
+| AMB-11 | Basic-to-Verified workflow | Use minimal simulated verification; no document uploads unless agreed. | Open |
+| AMB-12 | Agent payment funding and beneficiary | Confirm payer wallet, beneficiary and commission recipient. | Open |
+| AMB-13 | Fee change after inquiry | Store applied amounts; agree on quote validity and recalculation. | Open |
+| AMB-14 | Phase 1 NFR measurement | Ask TA what measurement evidence the skeleton requires. | TA clarification |
+| AMB-15 | Daily limit calculation | Decide fee inclusion, pending/failed payments and day boundary. | Open |
 
-### Candidate design decisions from the review (not yet team-approved)
+### Proposed design decisions
 
-- Model each Biller as having one or more Services; each Service declares its required inputs. Disable catalog entries rather than delete payment history.
+- A biller may have multiple services; each service declares its required inputs. Disable catalog entries rather than delete payment history.
 - Keep the payment amount and applied fee as historical values; changes in configuration must not rewrite old transactions.
 - Preserve payment state history separately from monetary ledger movements and audit records.
 - Use a common biller integration interface with separate adapters; keep protocol details outside the payment core.
 - Distinguish the failed-payment hold release from the optional completed-payment refund request (FR-27); never add a state transition not authorized by the brief.
-- Stakeholders do not automatically require application accounts, permissions or Use Case actors. Define access explicitly.
-- Proposed architecture: layered modular monolith, subject to team agreement (hexagonal modular monolith is also allowed by the brief).
+- Only roles that interact with the system are use case actors.
+- Proposed stack: NestJS, TypeScript, PostgreSQL, Prisma, Jest, Supertest, OpenAPI, Docker Compose and GitHub Actions. Architecture: layered modular monolith. Pending team confirmation (AMB-10).
 
-## 7. Traceability and review checkpoints
+## 7. Data design constraints
 
-- [ ] Confirm there are **28** user stories, each linked to its corresponding `FR-1` through `FR-28`.
-- [ ] Verify all **Must** requirements are covered and have at least one Given/When/Then acceptance criterion.
-- [ ] Review all stories against Sections 2.2–2.7 of the brief, especially Unknown, ledger and duplicate payments.
-- [ ] Review all six NFR targets and measurement methods, clarify the Phase 1 measurement requirement with the TA, and do not claim unmeasured achievements.
-- [ ] Resolve or explicitly document each open ambiguity and any agreed assumption.
-- [ ] Reconcile names and behavior with the Use Case, Domain Class, State, two Sequence and ER diagrams.
-- [ ] Record actual AI prompting, human changes and reasons in `docs/prompt-log.md` (not fabricated outcomes).
-- [ ] Obtain a review from another teammate before merge.
+These constraints accompany the proposed domain and ER diagrams in `docs/design/`.
+
+- Customers and agents have one wallet each; administrative accounts may have none. An internal platform wallet for fee income is proposed. Agent funding and beneficiary rules are open (AMB-12).
+- Ledger entries are append-only. Available and held balances are the sums of their respective deltas. Top-ups record the funding method. Money uses exact decimal values (proposed NUMERIC(19,2) for EGP amounts); rates use exact decimals.
+- Payment total equals amount plus fee; hold amount equals total. Amount must be positive, fees and commissions non-negative. A valid payment has at most one hold and one agent commission. Keep resolved holds and applied fees for history.
+- A payment reference is unique. Use a composite unique constraint on `(initiator_account_id, idempotency_key)` and a stable request fingerprint. Each financial effect has a unique deterministic movement key. Duplicate callbacks are logged without applying the effect again.
+- Reserve funds, update state/history, and write the corresponding ledger and audit rows atomically. Use a wallet lock or equivalent concurrency control to prevent overspending. External calls run outside the database transaction. Finalization or hold release is a separate idempotent transaction.
+- Every ledger movement has an audit record; admin actions are audited too. System actions may have no human actor. Do not delete records referenced by financial history.
+- An enabled service must have a fee rule. Limit rules are selected by verification level; system settings store configurable commission, velocity, timeout and retry parameters. Validate JSON configuration and service inputs.
+- Settlement records may have no matching payment. Each reconciliation issue references a local payment, a settlement record, or both. Any referenced settlement record must belong to the same settlement file.
+- Top-ups are modeled as ledger movements, and inquiry inputs as service/payment data rather than separate entities. NetCo and completed-payment refund (FR-27) are optional and not modeled in the core diagrams. FR-28 reports are derived from stored records.
 
 ## 8. Project source
 
