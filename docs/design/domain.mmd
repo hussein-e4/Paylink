@@ -3,29 +3,29 @@ classDiagram
     %% Data rules: requirements.md, section 7
     namespace AccountsAndWallet {
         class Account {
-            id
-            role
-            verificationLevel
-            manuallyBlocked
-            blockedUntil
-            isBlocked(at)
+            UUID id
+            String role
+            String verificationLevel
+            Boolean manuallyBlocked
+            DateTime blockedUntil
+            isBlocked(DateTime at) Boolean
         }
         class Wallet {
-            id
-            currency
+            UUID id
+            String currency
             availableBalance() Decimal
             heldBalance() Decimal
         }
         class LedgerEntry {
-            id
-            movementType
+            UUID id
+            String movementType
             Decimal availableDelta
             Decimal heldDelta
-            fundingMethod
-            createdAt
+            String fundingMethod
+            DateTime createdAt
         }
         class PaymentLimitRule {
-            verificationLevel
+            String verificationLevel
             Decimal dailyLimit
             Decimal minSinglePayment
             Decimal maxSinglePayment
@@ -33,94 +33,95 @@ classDiagram
     }
     namespace BillingAndFees {
         class Biller {
-            id
-            name
-            isActive
+            UUID id
+            String code
+            String name
+            Boolean isActive
         }
         class BillerService {
-            id
-            name
-            isActive
-            requiredInputs
+            UUID id
+            String name
+            Boolean isActive
+            JSON requiredInputs
             Decimal minAmount
             Decimal maxAmount
         }
         class FeeRule {
-            feeType
-            parameters
-            calculate(amount) Decimal
+            String feeType
+            JSON parameters
+            calculate(Decimal amount) Decimal
         }
         class Promotion {
-            startsAt
-            endsAt
-            isActive(at)
+            DateTime startsAt
+            DateTime endsAt
+            isActive(DateTime at) Boolean
         }
         class Commission {
             Decimal rateApplied
             Decimal amount
-            creditedAt
+            DateTime creditedAt
         }
     }
     namespace Payments {
         class Payment {
-            id
-            reference
-            idempotencyKey
-            serviceInputs
+            UUID id
+            String reference
+            String idempotencyKey
+            JSON serviceInputs
             Decimal amount
             Decimal fee
             Decimal total
-            status
-            billerReference
-            createdAt
-            transition(event)
+            String status
+            String billerReference
+            DateTime createdAt
+            transition(String event)
         }
         class Hold {
             Decimal amount
-            status
-            createdAt
-            resolvedAt
+            String status
+            DateTime createdAt
+            DateTime resolvedAt
         }
         class PaymentStatusHistory {
-            fromStatus
-            toStatus
-            reason
-            occurredAt
+            String fromStatus
+            String toStatus
+            String reason
+            DateTime occurredAt
         }
         class BillerInteraction {
-            interactionType
-            outcome
-            externalReference
-            occurredAt
+            String interactionType
+            String outcome
+            String externalReference
+            DateTime occurredAt
         }
     }
     namespace Operations {
         class Notification {
-            channel
-            templateCode
-            status
-            retryCount
+            String channel
+            String templateCode
+            String status
+            Integer retryCount
         }
         class AuditLog {
-            actorType
-            action
-            targetReference
-            reason
-            occurredAt
+            String actorType
+            String action
+            String targetReference
+            String reason
+            DateTime occurredAt
         }
         class SettlementFile {
-            fileReference
-            settlementDate
+            String fileReference
+            Date settlementDate
         }
         class SettlementRecord {
-            paymentReference
+            String paymentReference
             Decimal amount
-            reportedOutcome
+            String reportedOutcome
         }
         class ReconciliationIssue {
-            reason
-            status
-            detectedAt
+            String reason
+            String status
+            DateTime detectedAt
         }
     }
     Account "1" -- "0..1" Wallet : owns

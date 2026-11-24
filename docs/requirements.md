@@ -281,16 +281,30 @@ The following decisions are open until agreed by the team or clarified by the TA
 - A biller may have multiple services; each service declares its required inputs. Disable catalog entries rather than delete payment history.
 - Keep the payment amount and applied fee as historical values; changes in configuration must not rewrite old transactions.
 - Preserve payment state history separately from monetary ledger movements and audit records.
-- Use a common biller integration interface with separate adapters; keep protocol details outside the payment core.
+- Use a common biller integration interface with separate adapters. The integration registry resolves the adapter using the biller’s unique `code` (e.g. `electroco`). Register new integrations within Biller Integration and configuration; a catalog entry without a registered adapter cannot accept payments.
 - Distinguish the failed-payment hold release from the optional completed-payment refund request (FR-27); never add a state transition not authorized by the brief.
 - Only roles that interact with the system are use case actors.
 - Proposed stack: NestJS, TypeScript, PostgreSQL, Prisma, Jest, Supertest, OpenAPI, Docker Compose and GitHub Actions. Architecture: layered modular monolith. Pending team confirmation (AMB-10).
+
+### Proposed design patterns (Phase 2)
+
+| Pattern | Module | Intended use |
+|---|---|---|
+| Adapter | Biller Integration | Normalize different biller protocols behind one interface. |
+| Factory | Biller Integration | Resolve the adapter by biller code through an integration registry. |
+| Strategy | Fees & Commissions | Select the fee calculation algorithm; apply active promotions. |
+| State | Payment Processing | Encapsulate state-specific payment behavior and enforce allowed transitions. |
+| Chain of Responsibility | Fraud Checks | Run independent account, limit and velocity checks before reserving funds. |
+| Observer | Notifications | React to payment outcome events without coupling delivery to payment finalization. |
+
+These are proposed implementation choices, not implemented patterns. Command may also be used for retries if useful. The retry scheduling mechanism remains open (AMB-06). Module boundaries and data ownership will be agreed in the architecture design.
 
 ## 7. Data design constraints
 
 These constraints accompany the proposed domain and ER diagrams in `docs/design/`.
 
-- Customers and agents have one wallet each; administrative accounts may have none. An internal platform wallet for fee income is proposed. Agent funding and beneficiary rules are open (AMB-12).
+- Customers and agents have one wallet each; administrative accounts may have none. Proposed: a dedicated internal `SYSTEM` account owns the platform fee wallet and cannot authenticate or initiate customer payments. Agent funding and beneficiary rules are open (AMB-12).
+- On successful payment, consume the payer hold for the full total and credit the service fee to the platform wallet. For agent-assisted payments, debit the commission from that wallet and credit the agent wallet. Record each effect as an auditable ledger entry linked to the payment, once in the same finalization transaction. For example, a 350 EGP bill with a 2.50 EGP fee and 1 EGP commission leaves 1.50 EGP net platform fee income. A failed or unresolved payment earns no fee or commission. This is a proposed ledger allocation, not a full general-ledger accounting model.
 - Ledger entries are append-only. Available and held balances are the sums of their respective deltas. Top-ups record the funding method. Money uses exact decimal values (proposed NUMERIC(19,2) for EGP amounts); rates use exact decimals.
 - Payment total equals amount plus fee; hold amount equals total. Amount must be positive, fees and commissions non-negative. A valid payment has at most one hold and one agent commission. Keep resolved holds and applied fees for history.
 - A payment reference is unique. Use a composite unique constraint on `(initiator_account_id, idempotency_key)` and a stable request fingerprint. Each financial effect has a unique deterministic movement key. Duplicate callbacks are logged without applying the effect again.
