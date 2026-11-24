@@ -1,4 +1,5 @@
 erDiagram
+    %% Composite unique keys and financial constraints: requirements.md, section 7
     ACCOUNTS {
         uuid id PK
         string login_identifier UK
@@ -23,7 +24,7 @@ erDiagram
         decimal available_delta
         decimal held_delta
         string funding_method "Nullable; for top-up"
-        string movement_key UK "Stable unique financial effect identifier"
+        string movement_key UK "Unique financial effect"
         datetime created_at
     }
     PAYMENT_LIMIT_RULES {
@@ -68,7 +69,7 @@ erDiagram
         uuid payer_wallet_id FK
         uuid beneficiary_account_id FK "Nullable"
         uuid biller_service_id FK
-        string idempotency_key "Unique with initiator_account_id"
+        string idempotency_key "Composite UK with initiator_account_id"
         string request_fingerprint
         json service_inputs
         decimal amount

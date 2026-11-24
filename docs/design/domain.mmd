@@ -1,6 +1,6 @@
 classDiagram
     direction TB
-    %% Phase 1 conceptual model. See domain-notes.md for assumptions.
+    %% Data rules: requirements.md, section 7
     namespace AccountsAndWallet {
         class Account {
             id
@@ -145,7 +145,7 @@ classDiagram
     LedgerEntry "0..1" -- "1..*" AuditLog : audited movement
     Biller "1" -- "0..*" SettlementFile : sends
     SettlementFile "1" -- "0..*" SettlementRecord : contains
-    SettlementRecord "0..*" -- "0..1" Payment : matches
+    Payment "0..1" -- "0..*" SettlementRecord : matches
     SettlementFile "1" -- "0..*" ReconciliationIssue : reports
     ReconciliationIssue "0..*" -- "0..1" Payment : concerns
     ReconciliationIssue "0..*" -- "0..1" SettlementRecord : evidence
