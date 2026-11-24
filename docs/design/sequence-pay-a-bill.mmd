@@ -1,0 +1,115 @@
+---
+title: PayLink - Pay a Bill (sequence)
+---
+sequenceDiagram
+    autonumber
+    actor U as Customer or Agent
+    participant PP as Payment Processing
+    participant FEE as Fees and Commissions
+    participant FC as Fraud Checks
+    participant ACC as Accounts and Wallet
+    participant DB as Database
+    participant BI as Biller Integration
+    participant B as Biller
+    participant N as Notifications
+    participant SP as SMS and Push Provider
+
+    Note over U,PP: Bill inquiry (FR-8) was done before. The customer already saw amount, fee and total.
+
+    U->>PP: payBill(serviceId, serviceInputs, amount, idempotencyKey)
+
+    %% ---------- Step 1: idempotency (FR-10) ----------
+    PP->>DB: find payment by (initiator, idempotencyKey)
+    DB-->>PP: existing payment or none
+    break Payment already exists
+        alt Same request fingerprint
+            PP-->>U: original result (no new payment, no new charge)
+        else Different request fingerprint (AMB-01)
+            PP-->>U: 409 Conflict
+        end
+    end
+
+    %% ---------- Step 2: fee and payment record ----------
+    PP->>FEE: calculateFee(service, amount, now)
+    Note right of FEE: Strategy by fee type. An active promotion gives fee 0.
+    FEE-->>PP: fee and total
+    PP->>DB: insert Payment (status Initiated) and status history
+    Note right of DB: Unique (initiator, idempotencyKey). A concurrent duplicate hits the constraint and gets the first result.
+
+    %% ---------- Step 3: fraud checks (FR-18, FR-19) ----------
+    PP->>FC: runChecks(payment)
+    Note right of FC: Chain of Responsibility. Account status, amount range, daily limit, velocity.
+    FC-->>PP: passed or failed(reasonCode)
+    break A check failed
+        PP->>DB: Initiated to Rejected and status history with reason
+        PP-->>U: Rejected with a clear reason
+    end
+
+    %% ---------- Step 4: hold funds (FR-12) ----------
+    rect rgba(100, 150, 250, 0.15)
+        Note over PP,DB: DB transaction 1 - hold funds
+        PP->>DB: BEGIN and lock payer wallet row
+        PP->>ACC: holdFunds(payment)
+        ACC->>DB: compute available balance from ledger
+        alt Available balance is less than total
+            ACC-->>PP: insufficient funds
+            PP->>DB: ROLLBACK
+        else Enough funds
+            ACC->>DB: insert ledger HOLD (available -total, held +total) and insert Hold
+            ACC-->>PP: held
+            PP->>DB: Initiated to FundsHeld, status history, audit row
+            PP->>DB: COMMIT
+        end
+    end
+    break Insufficient funds
+        PP->>DB: Initiated to Rejected and status history INSUFFICIENT_FUNDS
+        PP-->>U: Rejected, balance never goes negative
+    end
+
+    %% ---------- Step 5: call the biller (outside any DB transaction) ----------
+    PP->>DB: FundsHeld to SentToBiller, status history, sent_at
+    PP->>BI: send(payment)
+    BI->>BI: resolve adapter by biller code (Factory and registry)
+    BI->>B: pay(request, payment.reference) in the biller protocol
+    Note over BI,B: Outside the DB transaction. Timeout is 10 seconds for live billers.
+
+    alt Biller confirms
+        B-->>BI: paid
+        BI->>DB: record BillerInteraction CONFIRMED
+        BI-->>PP: Confirmed(billerReference)
+        rect rgba(80, 180, 120, 0.15)
+            Note over PP,DB: DB transaction 3 - finalize
+            PP->>DB: BEGIN and lock payer wallet row
+            PP->>ACC: consumeHold(payment)
+            ACC->>DB: insert ledger CONSUME (held -total) and mark Hold CONSUMED
+            PP->>FEE: allocateFee(payment)
+            FEE->>DB: insert ledger FEE (platform wallet +fee)
+            opt Agent-assisted payment (FR-17)
+                FEE->>DB: insert ledger commission (platform -commission, agent wallet +commission) and Commission row
+            end
+            PP->>DB: SentToBiller to Completed, status history, audit rows
+            PP->>DB: COMMIT
+        end
+        PP->>N: publish PaymentCompleted
+        N->>SP: send SMS and push
+        Note right of SP: If the provider is down, retry 3 times then mark Undelivered. The payment stays Completed.
+        PP-->>U: Completed
+    else Biller refuses
+        B-->>BI: refused(errorCode)
+        BI->>DB: record BillerInteraction REFUSED
+        BI-->>PP: Refused(mapped reason)
+        PP->>PP: handle confirmed failure (see Refund a Failed Payment diagram)
+        PP-->>U: Failed with clear reason
+    else No answer within 10 seconds
+        BI->>DB: record BillerInteraction TIMEOUT
+        BI-->>PP: Timeout
+        PP->>DB: SentToBiller to Unknown and status history BILLER_TIMEOUT
+        Note over PP,DB: Funds stay held. No refund. Re-query after 1, 5 and 15 minutes (scheduling mechanism is AMB-06).
+        PP-->>U: Being processed
+    else TopUpNet replies accepted
+        B-->>BI: accepted (not final, AMB-02)
+        BI->>DB: record BillerInteraction ACCEPTED
+        BI-->>PP: Accepted
+        Note over PP,DB: Payment stays SentToBiller until the callback arrives.
+        PP-->>U: Being processed
+    end

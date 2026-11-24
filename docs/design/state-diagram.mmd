@@ -1,0 +1,37 @@
+---
+title: PayLink - Payment Life Cycle (brief section 2.5)
+---
+stateDiagram-v2
+    direction LR
+
+    [*] --> Initiated : payment created
+
+    Initiated --> FundsHeld : fraud checks pass and wallet has enough funds
+    Initiated --> Rejected : fraud check fails or funds are insufficient
+
+    FundsHeld --> SentToBiller : request sent to biller
+
+    SentToBiller --> Completed : biller confirms
+    SentToBiller --> Failed : biller refuses
+    SentToBiller --> Unknown : no answer within the timeout
+
+    Unknown --> Completed : biller later confirms via callback, retry or settlement file
+    Unknown --> Failed : biller later refuses, or reconciliation finds no payment
+
+    Failed --> Refunded : hold released to the wallet
+
+    Completed --> [*]
+    Rejected --> [*]
+    Refunded --> [*]
+
+    note right of Unknown
+        Re-queries after 1, 5 and 15 minutes
+        that stay inconclusive do not change
+        the state. No automatic refund.
+    end note
+
+    note right of Failed
+        Failed is recorded first.
+        The hold is released in a separate
+        idempotent step that leads to Refunded.
+    end note
