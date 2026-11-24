@@ -1,0 +1,151 @@
+classDiagram
+    direction TB
+    %% Phase 1 conceptual model. See domain-notes.md for assumptions.
+    namespace AccountsAndWallet {
+        class Account {
+            id
+            role
+            verificationLevel
+            manuallyBlocked
+            blockedUntil
+            isBlocked(at)
+        }
+        class Wallet {
+            id
+            currency
+            availableBalance() Decimal
+            heldBalance() Decimal
+        }
+        class LedgerEntry {
+            id
+            movementType
+            Decimal availableDelta
+            Decimal heldDelta
+            fundingMethod
+            createdAt
+        }
+        class PaymentLimitRule {
+            verificationLevel
+            Decimal dailyLimit
+            Decimal minSinglePayment
+            Decimal maxSinglePayment
+        }
+    }
+    namespace BillingAndFees {
+        class Biller {
+            id
+            name
+            isActive
+        }
+        class BillerService {
+            id
+            name
+            isActive
+            requiredInputs
+            Decimal minAmount
+            Decimal maxAmount
+        }
+        class FeeRule {
+            feeType
+            parameters
+            calculate(amount) Decimal
+        }
+        class Promotion {
+            startsAt
+            endsAt
+            isActive(at)
+        }
+        class Commission {
+            Decimal rateApplied
+            Decimal amount
+            creditedAt
+        }
+    }
+    namespace Payments {
+        class Payment {
+            id
+            reference
+            idempotencyKey
+            serviceInputs
+            Decimal amount
+            Decimal fee
+            Decimal total
+            status
+            billerReference
+            createdAt
+            transition(event)
+        }
+        class Hold {
+            Decimal amount
+            status
+            createdAt
+            resolvedAt
+        }
+        class PaymentStatusHistory {
+            fromStatus
+            toStatus
+            reason
+            occurredAt
+        }
+        class BillerInteraction {
+            interactionType
+            outcome
+            externalReference
+            occurredAt
+        }
+    }
+    namespace Operations {
+        class Notification {
+            channel
+            templateCode
+            status
+            retryCount
+        }
+        class AuditLog {
+            actorType
+            action
+            targetReference
+            reason
+            occurredAt
+        }
+        class SettlementFile {
+            fileReference
+            settlementDate
+        }
+        class SettlementRecord {
+            paymentReference
+            Decimal amount
+            reportedOutcome
+        }
+        class ReconciliationIssue {
+            reason
+            status
+            detectedAt
+        }
+    }
+    Account "1" -- "0..1" Wallet : owns
+    Wallet "1" -- "0..*" LedgerEntry : records
+    Account ..> PaymentLimitRule : selected by verification level
+    Wallet "1" -- "0..*" Payment : payer wallet
+    Account "1" -- "0..*" Payment : initiator
+    Account "0..1" -- "0..*" Payment : customer beneficiary
+    Payment "1" -- "0..1" Hold : reserves
+    Payment "0..1" -- "0..*" LedgerEntry : causes
+    Payment "1" -- "1..*" PaymentStatusHistory : transitions
+    Payment "1" -- "0..*" BillerInteraction : exchanges
+    Biller "1" -- "0..*" BillerService : offers
+    BillerService "1" -- "0..*" Payment : selected service
+    BillerService "1" -- "0..1" FeeRule : current rule
+    Biller "1" -- "0..*" Promotion : fee waiver periods
+    Payment "1" -- "0..1" Commission : earns
+    Wallet "1" -- "0..*" Commission : credited to
+    Payment "1" -- "0..*" Notification : triggers
+    Account "1" -- "0..*" Notification : recipient
+    Account "0..1" -- "0..*" AuditLog : human actor
+    LedgerEntry "0..1" -- "1..*" AuditLog : audited movement
+    Biller "1" -- "0..*" SettlementFile : sends
+    SettlementFile "1" -- "0..*" SettlementRecord : contains
+    SettlementRecord "0..*" -- "0..1" Payment : matches
+    SettlementFile "1" -- "0..*" ReconciliationIssue : reports
+    ReconciliationIssue "0..*" -- "0..1" Payment : concerns
+    ReconciliationIssue "0..*" -- "0..1" SettlementRecord : evidence

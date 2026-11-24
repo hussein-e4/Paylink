@@ -1,0 +1,191 @@
+erDiagram
+    ACCOUNTS {
+        uuid id PK
+        string login_identifier UK
+        string password_hash "Nullable for internal system account"
+        string role
+        string verification_level "Nullable for non-customer roles"
+        boolean manually_blocked
+        datetime blocked_until "Nullable"
+        datetime created_at
+    }
+    WALLETS {
+        uuid id PK
+        uuid account_id FK, UK
+        string currency
+        datetime created_at
+    }
+    LEDGER_ENTRIES {
+        uuid id PK
+        uuid wallet_id FK
+        uuid payment_id FK "Nullable for top-up"
+        string movement_type
+        decimal available_delta
+        decimal held_delta
+        string funding_method "Nullable; for top-up"
+        string movement_key UK "Stable unique financial effect identifier"
+        datetime created_at
+    }
+    PAYMENT_LIMIT_RULES {
+        string verification_level PK
+        decimal daily_limit
+        decimal min_single_payment
+        decimal max_single_payment
+    }
+    BILLERS {
+        uuid id PK
+        string code UK
+        string name
+        boolean is_active
+    }
+    BILLER_SERVICES {
+        uuid id PK
+        uuid biller_id FK
+        string code UK
+        string name
+        boolean is_active
+        json required_inputs
+        decimal min_amount
+        decimal max_amount
+    }
+    FEE_RULES {
+        uuid id PK
+        uuid biller_service_id FK, UK
+        string fee_type
+        json parameters
+        datetime updated_at
+    }
+    PROMOTIONS {
+        uuid id PK
+        uuid biller_id FK
+        datetime starts_at
+        datetime ends_at
+    }
+    PAYMENTS {
+        uuid id PK
+        string reference UK
+        uuid initiator_account_id FK
+        uuid payer_wallet_id FK
+        uuid beneficiary_account_id FK "Nullable"
+        uuid biller_service_id FK
+        string idempotency_key "Unique with initiator_account_id"
+        string request_fingerprint
+        json service_inputs
+        decimal amount
+        decimal fee
+        decimal total
+        string status
+        string biller_reference "Nullable"
+        datetime created_at
+        datetime sent_at "Nullable"
+    }
+    HOLDS {
+        uuid id PK
+        uuid payment_id FK, UK
+        decimal amount
+        string status
+        datetime created_at
+        datetime resolved_at "Nullable"
+    }
+    PAYMENT_STATUS_HISTORY {
+        uuid id PK
+        uuid payment_id FK
+        string from_status "Nullable for initial state"
+        string to_status
+        string reason
+        datetime occurred_at
+    }
+    BILLER_INTERACTIONS {
+        uuid id PK
+        uuid payment_id FK
+        string interaction_type
+        string outcome
+        string external_reference "Nullable"
+        string external_event_id "Nullable"
+        datetime occurred_at
+    }
+    COMMISSIONS {
+        uuid id PK
+        uuid payment_id FK, UK
+        uuid agent_wallet_id FK
+        decimal rate_applied
+        decimal amount
+        datetime credited_at
+    }
+    NOTIFICATIONS {
+        uuid id PK
+        uuid payment_id FK
+        uuid recipient_account_id FK
+        string channel
+        string template_code
+        string status
+        int retry_count
+        string last_error "Nullable"
+        datetime next_retry_at "Nullable"
+        datetime created_at
+    }
+    AUDIT_LOGS {
+        uuid id PK
+        uuid actor_account_id FK "Nullable for system actions"
+        uuid ledger_entry_id FK "Nullable for non-financial actions"
+        string actor_type
+        string action
+        string target_reference
+        string reason
+        datetime occurred_at
+    }
+    SETTLEMENT_FILES {
+        uuid id PK
+        uuid biller_id FK
+        string file_reference
+        date settlement_date
+        datetime received_at
+    }
+    SETTLEMENT_RECORDS {
+        uuid id PK
+        uuid settlement_file_id FK
+        uuid matched_payment_id FK "Nullable"
+        string payment_reference
+        decimal amount
+        string reported_outcome
+    }
+    RECONCILIATION_ISSUES {
+        uuid id PK
+        uuid settlement_file_id FK
+        uuid payment_id FK "Nullable"
+        uuid settlement_record_id FK "Nullable"
+        string reason
+        string status
+        datetime detected_at
+    }
+    SYSTEM_SETTINGS {
+        string setting_key PK
+        json setting_value
+        datetime updated_at
+    }
+
+    ACCOUNTS ||--o| WALLETS : owns
+    WALLETS ||--o{ LEDGER_ENTRIES : records
+    WALLETS ||--o{ PAYMENTS : funds
+    ACCOUNTS ||--o{ PAYMENTS : initiates
+    ACCOUNTS o|--o{ PAYMENTS : benefits_from
+    PAYMENTS ||--o| HOLDS : reserves
+    PAYMENTS o|--o{ LEDGER_ENTRIES : causes
+    PAYMENTS ||--|{ PAYMENT_STATUS_HISTORY : transitions
+    PAYMENTS ||--o{ BILLER_INTERACTIONS : exchanges
+    BILLERS ||--o{ BILLER_SERVICES : offers
+    BILLER_SERVICES ||--o{ PAYMENTS : selected_for
+    BILLER_SERVICES ||--o| FEE_RULES : current_rule
+    BILLERS ||--o{ PROMOTIONS : offers
+    PAYMENTS ||--o| COMMISSIONS : earns
+    WALLETS ||--o{ COMMISSIONS : receives
+    PAYMENTS ||--o{ NOTIFICATIONS : triggers
+    ACCOUNTS ||--o{ NOTIFICATIONS : receives
+    ACCOUNTS o|--o{ AUDIT_LOGS : acts
+    LEDGER_ENTRIES o|--|{ AUDIT_LOGS : audited_by
+    BILLERS ||--o{ SETTLEMENT_FILES : sends
+    SETTLEMENT_FILES ||--o{ SETTLEMENT_RECORDS : contains
+    PAYMENTS o|--o{ SETTLEMENT_RECORDS : matches
+    SETTLEMENT_FILES ||--o{ RECONCILIATION_ISSUES : reports
+    PAYMENTS o|--o{ RECONCILIATION_ISSUES : concerns
+    SETTLEMENT_RECORDS o|--o{ RECONCILIATION_ISSUES : evidence
