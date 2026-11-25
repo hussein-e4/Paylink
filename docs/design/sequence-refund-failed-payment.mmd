@@ -25,28 +25,32 @@ sequenceDiagram
             PP->>PP: duplicate event, ignore and log
         end
 
-        break Status is Completed or Rejected
+        break Status is not SentToBiller, Unknown or Failed
             PP->>DB: ROLLBACK
             PP->>DB: flag discrepancy for support, state unchanged (AMB-09)
         end
 
-        opt Status is SentToBiller or Unknown
+        alt Status is SentToBiller or Unknown
             PP->>PP: PaymentState checks the transition is allowed
             PP->>DB: status to Failed and status history (reasonCode, triggerSource)
             PP->>DB: COMMIT
             PP->>N: publish PaymentFailed(reason)
+        else Status is already Failed
+            PP->>DB: COMMIT (close transaction A without changes)
         end
         Note over PP,DB: If status is already Failed, an earlier release did not finish. Continue to the release.
     end
 
     %% ---------- Step 2: notify and release in independent branches ----------
     par Notify the customer
-        N->>SP: send SMS and push with a clear failure reason
-        Note right of SP: If the provider is down, retry 3 times then mark Undelivered.
+        opt A new PaymentFailed event was published
+            N->>SP: send SMS and push with a clear failure reason
+            Note right of SP: If the provider is down, retry 3 times then mark Undelivered.
+        end
     and Release the hold
         rect rgba(80, 180, 120, 0.15)
             Note over PP,DB: DB transaction B - release hold (idempotent)
-            PP->>DB: BEGIN and lock payer wallet row
+            PP->>DB: BEGIN and lock payment row, then payer wallet row
             PP->>ACC: releaseHold(payment)
             ACC->>DB: load Hold of the payment
             alt Hold already released (movement key exists)

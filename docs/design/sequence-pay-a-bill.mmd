@@ -34,7 +34,7 @@ sequenceDiagram
     Note right of FEE: Strategy by fee type. An active promotion gives fee 0.
     FEE-->>PP: fee and total
     PP->>DB: insert Payment (status Initiated) and status history
-    Note right of DB: Unique (initiator, idempotencyKey). A concurrent duplicate hits the constraint and gets the first result.
+    Note right of DB: Unique (initiator, idempotencyKey). On a concurrent duplicate, compare fingerprints and return the existing result or 409 Conflict.
 
     %% ---------- Step 3: fraud checks (FR-18, FR-19) ----------
     PP->>FC: runChecks(payment)
@@ -78,8 +78,15 @@ sequenceDiagram
         BI->>DB: record BillerInteraction CONFIRMED
         BI-->>PP: Confirmed(billerReference)
         rect rgba(80, 180, 120, 0.15)
-            Note over PP,DB: DB transaction 3 - finalize
-            PP->>DB: BEGIN and lock payer wallet row
+            Note over PP,DB: DB transaction 3 - finalize (also used for later confirmations)
+            PP->>DB: BEGIN and lock payment row
+            DB-->>PP: current status
+            break Status is not SentToBiller or Unknown
+                PP->>DB: ROLLBACK
+                PP->>DB: log duplicate or conflicting confirmation (flag conflict for support)
+                PP-->>U: existing payment result
+            end
+            PP->>DB: lock affected wallet rows in a consistent order
             PP->>ACC: consumeHold(payment)
             ACC->>DB: insert ledger CONSUME (held -total) and mark Hold CONSUMED
             PP->>FEE: allocateFee(payment)
@@ -87,7 +94,7 @@ sequenceDiagram
             opt Agent-assisted payment (FR-17)
                 FEE->>DB: insert ledger commission (platform -commission, agent wallet +commission) and Commission row
             end
-            PP->>DB: SentToBiller to Completed, status history, audit rows
+            PP->>DB: SentToBiller or Unknown to Completed, status history, audit rows (unique movement keys)
             PP->>DB: COMMIT
         end
         PP->>N: publish PaymentCompleted
@@ -112,4 +119,21 @@ sequenceDiagram
         BI-->>PP: Accepted
         Note over PP,DB: Payment stays SentToBiller until the callback arrives.
         PP-->>U: Being processed
+    end
+
+    %% ---------- Step 6: asynchronous callback (FR-14) ----------
+    opt Later TopUpNet callback (separate request)
+        B->>BI: callback(paymentReference, eventId, outcome)
+        BI->>DB: record BillerInteraction and match payment reference
+        BI->>PP: confirmed outcome
+        alt Duplicate final outcome
+            PP->>DB: log duplicate callback (no financial effects or notification)
+        else New success confirmation
+            PP->>PP: run transaction 3 with locked state check and unique movement keys
+            Note over PP,N: Publish PaymentCompleted only if finalization commits a new Completed state.
+        else New confirmed failure
+            PP->>PP: handle confirmed failure (see Refund a Failed Payment diagram)
+        end
+        PP-->>BI: acknowledge processed outcome
+        BI-->>B: callback acknowledged
     end

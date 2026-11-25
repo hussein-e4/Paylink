@@ -51,8 +51,8 @@ rectangle "PayLink Backend" {
     usecase "Re-query Unknown Payment\n(1, 5, 15 min) (FR-13)" as UC_Requery
     usecase "Release Hold and Refund\nFailed Payment (FR-12)" as UC_ReleaseHold
     usecase "Search Payment by Reference\n(FR-20)" as UC_Search
-    usecase "Request Refund of\nCompleted Payment (FR-27)" as UC_RefundReq
-    usecase "Review Refund Request\n(FR-27)" as UC_RefundReview
+    usecase "Request Refund of\nCompleted Payment (FR-27, optional)" as UC_RefundReq
+    usecase "Review Refund Request\n(FR-27, optional)" as UC_RefundReview
   }
 
   package "Biller Integration" {
@@ -137,10 +137,10 @@ UC_Inquire ..> UC_Fee : <<include>>
 UC_Pay ..> UC_Idem : <<include>>
 UC_Pay ..> UC_Fraud : <<include>>
 UC_Pay ..> UC_Fee : <<include>>
-UC_Pay ..> UC_Hold : <<include>>
-UC_Pay ..> UC_CallBiller : <<include>>
+UC_Hold ..> UC_Pay : <<extend>>\n[checks pass and funds sufficient]
+UC_CallBiller ..> UC_Pay : <<extend>>\n[funds held]
 UC_Pay ..> UC_Lifecycle : <<include>>
-UC_Pay ..> UC_Notify : <<include>>
+UC_Notify ..> UC_Pay : <<extend>>\n[new success or failure outcome]
 
 UC_AgentPay ..> UC_Pay : <<include>>
 UC_Commission ..> UC_AgentPay : <<extend>>
@@ -149,7 +149,7 @@ UC_ReleaseHold ..> UC_Pay : <<extend>>
 
 UC_Fraud ..> UC_Limits : <<include>>
 UC_Fraud ..> UC_Velocity : <<include>>
-UC_Velocity ..> UC_Block : <<extend>>
+' Automatic velocity blocking is part of UC_Velocity; UC_Block is the support action.
 
 UC_Hold ..> UC_Ledger : <<include>>
 UC_ReleaseHold ..> UC_Ledger : <<include>>
@@ -160,7 +160,7 @@ UC_Commission ..> UC_Ledger : <<include>>
 UC_Timeout ..> UC_Requery : <<include>>
 UC_Requery ..> UC_Lifecycle : <<include>>
 UC_Callback ..> UC_Lifecycle : <<include>>
-UC_Callback ..> UC_Notify : <<include>>
+UC_Notify ..> UC_Callback : <<extend>>\n[new success or failure outcome]
 UC_Reconcile ..> UC_Lifecycle : <<include>>
 
 ' ---------- Notifications ----------
