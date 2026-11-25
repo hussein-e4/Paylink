@@ -1,0 +1,71 @@
+---
+title: PayLink - Refund a Failed Payment (sequence)
+---
+sequenceDiagram
+    autonumber
+    participant S as Biller Integration or Reconciliation
+    participant PP as Payment Processing
+    participant ACC as Accounts and Wallet
+    participant DB as Database
+    participant N as Notifications
+    participant SP as SMS and Push Provider
+
+    Note over S,PP: Two entry points. The biller refuses (SentToBiller to Failed), or an Unknown payment is resolved as failed by callback, re-query or reconciliation (no payment found).
+
+    S->>PP: confirmedFailure(paymentReference, reasonCode, triggerSource)
+
+    %% ---------- Step 1: mark Failed ----------
+    rect rgba(100, 150, 250, 0.15)
+        Note over PP,DB: DB transaction A - mark Failed
+        PP->>DB: BEGIN and lock payment row
+        DB-->>PP: current status
+
+        break Status is Refunded
+            PP->>DB: ROLLBACK
+            PP->>PP: duplicate event, ignore and log
+        end
+
+        break Status is not SentToBiller, Unknown or Failed
+            PP->>DB: ROLLBACK
+            PP->>DB: flag discrepancy for support, state unchanged (AMB-09)
+        end
+
+        alt Status is SentToBiller or Unknown
+            PP->>PP: PaymentState checks the transition is allowed
+            PP->>DB: status to Failed and status history (reasonCode, triggerSource)
+            PP->>DB: COMMIT
+            PP->>N: publish PaymentFailed(reason)
+        else Status is already Failed
+            PP->>DB: COMMIT (close transaction A without changes)
+        end
+        Note over PP,DB: If status is already Failed, an earlier release did not finish. Continue to the release.
+    end
+
+    %% ---------- Step 2: notify and release in independent branches ----------
+    par Notify the customer
+        opt A new PaymentFailed event was published
+            N->>SP: send SMS and push with a clear failure reason
+            Note right of SP: If the provider is down, retry 3 times then mark Undelivered.
+        end
+    and Release the hold
+        rect rgba(80, 180, 120, 0.15)
+            Note over PP,DB: DB transaction B - release hold (idempotent)
+            PP->>DB: BEGIN and lock payment row, then payer wallet row
+            PP->>ACC: releaseHold(payment)
+            ACC->>DB: load Hold of the payment
+            alt Hold already released (movement key exists)
+                ACC-->>PP: nothing to do
+                PP->>DB: ROLLBACK
+            else Hold is active
+                ACC->>DB: insert ledger RELEASE (held -total, available +total) with unique movement key
+                ACC->>DB: mark Hold RELEASED and set resolved_at
+                ACC-->>PP: released
+                PP->>DB: Failed to Refunded and status history
+                PP->>DB: insert audit row (actor SYSTEM, reason)
+                PP->>DB: COMMIT
+            end
+        end
+    end
+
+    Note over PP,DB: A failed payment earns no fee and no commission. If transaction B fails or the server stops, the payment stays Failed with the hold still held. A recovery retry repeats the release safely.
+    PP-->>S: done

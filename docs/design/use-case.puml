@@ -1,0 +1,194 @@
+@startuml use-case
+title PayLink - Use Case Diagram (Phase 1)
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam usecase {
+  BackgroundColor #FFFFFF
+  BorderColor #444444
+}
+
+' ---------- Primary actors (roles that use the system) ----------
+actor "Customer" as Customer
+actor "Agent" as Agent
+actor "Administrator" as Admin
+actor "Support Employee" as Support
+
+' ---------- External systems ----------
+actor "Biller\n(external system)" as Biller <<system>>
+actor "ElectroCo\n(REST/JSON)" as ElectroCo <<system>>
+actor "AquaCo\n(SOAP-style XML)" as AquaCo <<system>>
+actor "TopUpNet\n(async REST + callback)" as TopUpNet <<system>>
+actor "SMS / Push Provider" as NotifyProvider <<system>>
+
+Biller <|-- ElectroCo
+Biller <|-- AquaCo
+Biller <|-- TopUpNet
+
+rectangle "PayLink Backend" {
+
+  package "Accounts and Wallet" {
+    usecase "Register Account\n(FR-1)" as UC_Register
+    usecase "Upgrade to Verified\n(FR-2)" as UC_Upgrade
+    usecase "View Wallet Balances\nand History (FR-3)" as UC_ViewWallet
+    usecase "Top Up Wallet\n(FR-4)" as UC_TopUp
+    usecase "Record Ledger Entry\n(FR-5)" as UC_Ledger
+  }
+
+  package "Biller Catalog" {
+    usecase "Manage Billers\nand Services (FR-6)" as UC_ManageCatalog
+    usecase "Browse Billers\nand Required Inputs (FR-7)" as UC_Browse
+  }
+
+  package "Payment Processing" {
+    usecase "Inquire Bill\n(FR-8)" as UC_Inquire
+    usecase "Pay Bill from Wallet\n(FR-9)" as UC_Pay
+    usecase "Pay on Behalf of Customer\n(FR-17)" as UC_AgentPay
+    usecase "Check Idempotency Key\n(FR-10)" as UC_Idem
+    usecase "Enforce Payment Life Cycle\n(FR-11)" as UC_Lifecycle
+    usecase "Hold Funds\n(FR-12)" as UC_Hold
+    usecase "Handle Biller Timeout\n(Unknown) (FR-13)" as UC_Timeout
+    usecase "Re-query Unknown Payment\n(1, 5, 15 min) (FR-13)" as UC_Requery
+    usecase "Release Hold and Refund\nFailed Payment (FR-12)" as UC_ReleaseHold
+    usecase "Search Payment by Reference\n(FR-20)" as UC_Search
+    usecase "Request Refund of\nCompleted Payment (FR-27, optional)" as UC_RefundReq
+    usecase "Review Refund Request\n(FR-27, optional)" as UC_RefundReview
+  }
+
+  package "Biller Integration" {
+    usecase "Send Payment to Biller\n(FR-15)" as UC_CallBiller
+    usecase "Process Biller Callback\n(ignore duplicates) (FR-14)" as UC_Callback
+  }
+
+  package "Fees and Commissions" {
+    usecase "Calculate Fee\n(fixed, %, tiered, promotion) (FR-16)" as UC_Fee
+    usecase "Credit Agent Commission\n(FR-17)" as UC_Commission
+    usecase "Configure Fees, Limits\nand Promotions (FR-24)" as UC_Config
+  }
+
+  package "Fraud Checks" {
+    usecase "Run Fraud Checks\n(FR-18, FR-19)" as UC_Fraud
+    usecase "Check Single and Daily Limits\n(FR-18)" as UC_Limits
+    usecase "Check Velocity\n(FR-19)" as UC_Velocity
+    usecase "Block / Unblock Account\n(FR-21)" as UC_Block
+  }
+
+  package "Notifications" {
+    usecase "Notify Customer\n(SMS + Push) (FR-22)" as UC_Notify
+    usecase "Retry Failed Notification\n(FR-23)" as UC_NotifyRetry
+  }
+
+  package "Reconciliation and Reporting" {
+    usecase "Submit Settlement File" as UC_Settlement
+    usecase "Reconcile Settlement\n(FR-26)" as UC_Reconcile
+    usecase "Review Reconciliation Report\n(FR-26)" as UC_ReconReport
+    usecase "View Daily Totals\n(FR-28)" as UC_Totals
+  }
+
+  package "Audit" {
+    usecase "Write Audit Log Entry\n(FR-25)" as UC_Audit
+    usecase "View Audit Log\n(FR-25)" as UC_ViewAudit
+  }
+}
+
+' ---------- Customer ----------
+Customer --> UC_Register
+Customer --> UC_Upgrade
+Customer --> UC_ViewWallet
+Customer --> UC_TopUp
+Customer --> UC_Browse
+Customer --> UC_Inquire
+Customer --> UC_Pay
+Customer --> UC_RefundReq
+
+' ---------- Agent ----------
+Agent --> UC_AgentPay
+Agent --> UC_Inquire
+Agent --> UC_Browse
+Agent --> UC_ViewWallet
+Agent --> UC_TopUp
+
+' ---------- Administrator ----------
+Admin --> UC_ManageCatalog
+Admin --> UC_Config
+Admin --> UC_Totals
+Admin --> UC_ViewAudit
+Admin --> UC_Upgrade
+
+' ---------- Support ----------
+Support --> UC_Search
+Support --> UC_Block
+Support --> UC_ReconReport
+Support --> UC_RefundReview
+
+' ---------- External systems ----------
+Biller --> UC_Inquire
+Biller --> UC_CallBiller
+Biller --> UC_Requery
+Biller --> UC_Settlement
+TopUpNet --> UC_Callback
+NotifyProvider --> UC_Notify
+NotifyProvider --> UC_NotifyRetry
+
+' ---------- Include / extend: Inquire ----------
+UC_Inquire ..> UC_Fee : <<include>>
+
+' ---------- Include / extend: Pay Bill ----------
+UC_Pay ..> UC_Idem : <<include>>
+UC_Pay ..> UC_Fraud : <<include>>
+UC_Pay ..> UC_Fee : <<include>>
+UC_Hold ..> UC_Pay : <<extend>>\n[checks pass and funds sufficient]
+UC_CallBiller ..> UC_Pay : <<extend>>\n[funds held]
+UC_Pay ..> UC_Lifecycle : <<include>>
+UC_Notify ..> UC_Pay : <<extend>>\n[new success or failure outcome]
+
+UC_AgentPay ..> UC_Pay : <<include>>
+UC_Commission ..> UC_AgentPay : <<extend>>
+UC_Timeout ..> UC_Pay : <<extend>>
+UC_ReleaseHold ..> UC_Pay : <<extend>>
+
+UC_Fraud ..> UC_Limits : <<include>>
+UC_Fraud ..> UC_Velocity : <<include>>
+' Automatic velocity blocking is part of UC_Velocity; UC_Block is the support action.
+
+UC_Hold ..> UC_Ledger : <<include>>
+UC_ReleaseHold ..> UC_Ledger : <<include>>
+UC_TopUp ..> UC_Ledger : <<include>>
+UC_Commission ..> UC_Ledger : <<include>>
+
+' ---------- Unknown outcome / async resolution ----------
+UC_Timeout ..> UC_Requery : <<include>>
+UC_Requery ..> UC_Lifecycle : <<include>>
+UC_Callback ..> UC_Lifecycle : <<include>>
+UC_Notify ..> UC_Callback : <<extend>>\n[new success or failure outcome]
+UC_Reconcile ..> UC_Lifecycle : <<include>>
+
+' ---------- Notifications ----------
+UC_NotifyRetry ..> UC_Notify : <<extend>>
+
+' ---------- Reconciliation ----------
+UC_Settlement ..> UC_Reconcile : <<include>>
+
+' ---------- Refund request ----------
+UC_RefundReview ..> UC_RefundReq : <<extend>>
+
+' ---------- Audit (every money movement and admin action) ----------
+UC_Ledger ..> UC_Audit : <<include>>
+UC_ManageCatalog ..> UC_Audit : <<include>>
+UC_Config ..> UC_Audit : <<include>>
+UC_Block ..> UC_Audit : <<include>>
+UC_Upgrade ..> UC_Audit : <<include>>
+
+note right of UC_Timeout
+  Timeout after 10 s: payment becomes Unknown,
+  funds stay held, customer is told
+  it is being processed.
+end note
+
+note bottom of UC_Pay
+  Agent-assisted payments (FR-17) reuse the
+  same flow; payer wallet / beneficiary
+  rules are open (AMB-12).
+end note
+
+@enduml
