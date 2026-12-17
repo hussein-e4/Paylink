@@ -65,8 +65,11 @@ describe('Fraud and limit checks (FR-18, FR-19)', () => {
     await setVerified();
     await wallets.topUp(walletId, '20000.00', `topup2-${walletId}`);
     for (let i = 0; i < 7; i++) {
+      // 15 seconds apart, so the velocity rule (5 per minute) does not interfere
+      now = new Date(now.getTime() + 15_000);
       await payments.initiate(`k-${i}-${Math.random()}`, request('4000.00'));
     }
+    now = new Date(now.getTime() + 15_000);
     await expect(payments.initiate(`k-8-${Math.random()}`, request('4000.00')))
       .rejects.toThrow('Daily limit exceeded');
   });
