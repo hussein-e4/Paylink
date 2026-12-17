@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { schemaSql } from '../testing/schema';
 import { Pool } from 'pg';
 import { WalletService } from './wallet.service';
 
@@ -44,7 +44,7 @@ const payment = async (walletId: string, total: string) =>
 // WARNING: this drops the public schema. Only point TEST_DATABASE_URL at a test database.
 beforeAll(async () => {
   await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-  await pool.query(readFileSync('migrations/001_schema.sql', 'utf8'));
+  await pool.query(schemaSql());
   await pool.query(`INSERT INTO billers (code, name) VALUES ('E', 'ElectroCo');
     INSERT INTO biller_services (biller_id, code, name, required_inputs, min_amount, max_amount)
     SELECT id, 'E1', 'Bill', '[]', 5, 10000 FROM billers;`);
