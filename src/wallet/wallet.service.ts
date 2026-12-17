@@ -54,7 +54,11 @@ export class WalletService {
       const { wallet_id, total } = rows[0];
       // The lock makes competing holds on one wallet run one after another.
       await this.lock(q, wallet_id);
-      if (await this.findHold(q, paymentId)) return;
+      const existing = await this.findHold(q, paymentId);
+      if (existing) {
+        if (existing.status === 'active') return;
+        throw new Error('Hold already resolved');
+      }
       const enough = await q.query<{ ok: boolean }>(
         `SELECT $1::numeric >= $2::numeric AS ok`,
         [(await this.sum(q, wallet_id)).available, total],
