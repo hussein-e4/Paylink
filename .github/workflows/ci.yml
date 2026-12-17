@@ -10,6 +10,24 @@ jobs:
   build-lint-test:
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: paylink
+          POSTGRES_PASSWORD: paylink_secret
+          POSTGRES_DB: paylink_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U paylink -d paylink_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_DATABASE_URL: postgres://paylink:paylink_secret@localhost:5432/paylink_test
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -29,5 +47,5 @@ jobs:
       - name: Build application
         run: npm run build
 
-      - name: Run unit tests
+      - name: Run unit and database tests
         run: npm test
