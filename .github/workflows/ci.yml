@@ -49,3 +49,15 @@ jobs:
 
       - name: Run unit and database tests
         run: npm test
+    
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack
+        run: docker compose up --build -d
+      - name: Health check
+        run: curl --fail --retry 20 --retry-delay 3 --retry-all-errors http://localhost:3000/api-json
+      - name: Logs
+        if: always()
+        run: docker compose logs
