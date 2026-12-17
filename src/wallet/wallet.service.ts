@@ -14,6 +14,9 @@ interface Hold {
   status: 'active' | 'captured' | 'released';
 }
 
+/** Money leaving the available balance is written as a negative amount. */
+const negate = (amount: string) => `-${amount}`;
+
 const sumSql = `SELECT COALESCE(SUM(available_delta), 0)::numeric(14,2)::text AS available,
   COALESCE(SUM(held_delta), 0)::numeric(14,2)::text AS held
   FROM ledger_entries WHERE wallet_id = $1`;
@@ -54,7 +57,11 @@ export class WalletService {
       const { wallet_id, total } = rows[0];
       // The lock makes competing holds on one wallet run one after another.
       await this.lock(q, wallet_id);
-      if (await this.findHold(q, paymentId)) return;
+      const existing = await this.findHold(q, paymentId);
+      if (existing) {
+        if (existing.status === 'active') return;
+        throw new Error('Hold already resolved');
+      }
       const enough = await q.query<{ ok: boolean }>(
         `SELECT $1::numeric >= $2::numeric AS ok`,
         [(await this.sum(q, wallet_id)).available, total],
@@ -64,7 +71,7 @@ export class WalletService {
         `INSERT INTO holds (payment_id, amount, status) VALUES ($1, $2, 'active')`,
         [paymentId, total],
       );
-      await this.move(q, wallet_id, paymentId, 'hold', `-${total}`, total, `hold:${paymentId}`);
+      await this.move(q, wallet_id, paymentId, 'hold', negate(total), total, `hold:${paymentId}`);
     });
   }
 
@@ -90,7 +97,7 @@ export class WalletService {
         [paymentId, to],
       );
       const back = to === 'released' ? hold.amount : '0';
-      await this.move(q, hold.wallet_id, paymentId, to, back, `-${hold.amount}`, `${to}:${paymentId}`);
+      await this.move(q, hold.wallet_id, paymentId, to, back, negate(hold.amount), `${to}:${paymentId}`);
     });
   }
 
