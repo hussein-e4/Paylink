@@ -131,6 +131,18 @@ export class PaymentService {
     return rows[0];
   }
 
+  /** Returns the payment's public fields, or null if the reference is unknown. */
+  async findByReference(reference: string) {
+    const { rows } = await this.transaction((q) =>
+      q.query<{ reference: string; status: PaymentState; amount: string; fee: string; total: string }>(
+        `SELECT reference, status, amount::text, fee::text, total::text
+         FROM payments WHERE reference = $1`,
+        [reference],
+      ),
+    );
+    return rows[0] ?? null;
+  }
+
   /** Moves a payment to a new state, only if the state machine allows it. */
   moveTo(paymentId: string, to: PaymentState): Promise<void> {
     return this.move(paymentId, to, 'manual');
