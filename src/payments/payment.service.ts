@@ -2,6 +2,7 @@ import { calculateFee } from '../fees/fees';
 import { feeConfig } from '../fees/fee.config';
 import { Decimal } from 'decimal.js';
 import { Transaction, WalletService } from '../wallet/wallet.service';
+import { PaymentState, transition } from './payment-state';
 
 export interface PaymentRequest {
   initiatorAccountId: string;
@@ -13,7 +14,7 @@ export interface PaymentRequest {
 
 export interface PaymentResult {
   reference: string;
-  status: string;
+  status: PaymentState;
 }
 
 export class PaymentService {
@@ -60,7 +61,14 @@ export class PaymentService {
           total,
         ],
       );
-      if (inserted.rows[0]) return inserted.rows[0].id;
+      if (inserted.rows[0]) {
+        await q.query(
+          `INSERT INTO payment_status_history (payment_id, from_status, to_status, reason)
+           VALUES ($1, NULL, 'Initiated', 'payment created')`,
+          [inserted.rows[0].id],
+        );
+        return inserted.rows[0].id;
+      }
 
       const { rows } = await q.query<{ id: string; request_fingerprint: string }>(
         `SELECT id, request_fingerprint FROM payments
@@ -73,15 +81,44 @@ export class PaymentService {
       return rows[0].id;
     });
 
-    // Hold is idempotent: a repeated call for the same payment does nothing.
-    await this.wallets.hold(id);
+    try {
+      // Hold is idempotent: a repeated call for the same payment does nothing.
+      await this.wallets.hold(id);
+    } catch (err) {
+      await this.move(id, 'Rejected', (err as Error).message);
+      throw err;
+    }
+    await this.move(id, 'FundsHeld', 'funds held');
 
     const { rows } = await this.transaction((q) =>
-      q.query<{ reference: string; status: string }>(
+      q.query<{ reference: string; status: PaymentState }>(
         `SELECT reference, status FROM payments WHERE id = $1`,
         [id],
       ),
     );
     return rows[0];
+  }
+
+  /** Moves a payment to a new state, only if the state machine allows it. */
+  moveTo(paymentId: string, to: PaymentState): Promise<void> {
+    return this.move(paymentId, to, 'manual');
+  }
+
+  private move(paymentId: string, to: PaymentState, reason: string): Promise<void> {
+    return this.transaction(async (q) => {
+      const { rows } = await q.query<{ status: PaymentState }>(
+        `SELECT status FROM payments WHERE id = $1 FOR UPDATE`,
+        [paymentId],
+      );
+      const from = rows[0].status;
+      if (from === to) return; // repeated call: nothing changes
+      transition(from, to); // throws "Illegal transition" if not allowed
+      await q.query(`UPDATE payments SET status = $2 WHERE id = $1`, [paymentId, to]);
+      await q.query(
+        `INSERT INTO payment_status_history (payment_id, from_status, to_status, reason)
+         VALUES ($1, $2, $3, $4)`,
+        [paymentId, from, to, reason],
+      );
+    });
   }
 }
