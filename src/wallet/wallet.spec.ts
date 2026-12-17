@@ -70,6 +70,14 @@ describe('WalletService', () => {
     expect(await balance()).toEqual({ available: '100.00', held: '400.00' });
   });
 
+  it('refuses to hold a payment that was already released', async () => {
+    const id = await payment('100.00');
+    await wallets.hold(id);
+    await wallets.release(id);
+    await expect(wallets.hold(id)).rejects.toThrow('Hold already resolved');
+    expect(await balance()).toEqual({ available: '500.00', held: '0.00' });
+  });
+
   it('audits every money movement', async () => {
     const { rows } = await db.query(
       `SELECT l.id FROM ledger_entries l
