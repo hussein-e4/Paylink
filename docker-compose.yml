@@ -17,12 +17,62 @@ services:
 
   migrate:
     build: .
-    command: ["node", "scripts/migrate.js"]
+    command: ["sh", "-c", "node scripts/migrate.js && node scripts/seed.js"]
     environment:
       DATABASE_URL: postgresql://paylink:paylink_secret@db:5432/paylink_db
     depends_on:
       db:
         condition: service_healthy
+
+  electroco:
+    build:
+      context: .
+      dockerfile: mocks/Dockerfile
+    container_name: paylink_mock_electroco
+    command: ["node", "electroco.mjs"]
+    environment:
+      PORT: 4001
+    ports:
+      - "4001:4001"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4001/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  aquaco:
+    build:
+      context: .
+      dockerfile: mocks/Dockerfile
+    container_name: paylink_mock_aquaco
+    command: ["node", "aquaco.mjs"]
+    environment:
+      PORT: 4002
+      MOCK_DELAY_MS: 2200
+    ports:
+      - "4002:4002"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4002/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  topupnet:
+    build:
+      context: .
+      dockerfile: mocks/Dockerfile
+    container_name: paylink_mock_topupnet
+    command: ["node", "topupnet.mjs"]
+    environment:
+      PORT: 4003
+      MOCK_CALLBACK_DELAY_MS: 1500
+    ports:
+      - "4003:4003"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4003/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   app:
     build: .
@@ -33,8 +83,23 @@ services:
     environment:
       DATABASE_URL: postgresql://paylink:paylink_secret@db:5432/paylink_db?schema=public
       PORT: 3000
+      ELECTROCO_URL: http://electroco:4001
+      AQUACO_URL: http://aquaco:4002
+      TOPUPNET_URL: http://topupnet:4003
+      PUBLIC_BASE_URL: http://app:3000
     depends_on:
       db:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      electroco:
+        condition: service_healthy
+      aquaco:
+        condition: service_healthy
+      topupnet:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5

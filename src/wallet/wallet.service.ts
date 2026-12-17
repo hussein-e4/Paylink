@@ -1,3 +1,5 @@
+import { ConflictError, NotFoundError, RejectedError } from '../common/errors';
+
 export interface Query {
   query<T>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>;
 }
@@ -53,20 +55,20 @@ export class WalletService {
         `SELECT payer_wallet_id AS wallet_id, total::text FROM payments WHERE id = $1`,
         [paymentId],
       );
-      if (!rows[0]) throw new Error('Unknown payment');
+      if (!rows[0]) throw new NotFoundError('Unknown payment');
       const { wallet_id, total } = rows[0];
       // The lock makes competing holds on one wallet run one after another.
       await this.lock(q, wallet_id);
       const existing = await this.findHold(q, paymentId);
       if (existing) {
         if (existing.status === 'active') return;
-        throw new Error('Hold already resolved');
+        throw new ConflictError('Hold already resolved');
       }
       const enough = await q.query<{ ok: boolean }>(
         `SELECT $1::numeric >= $2::numeric AS ok`,
         [(await this.sum(q, wallet_id)).available, total],
       );
-      if (!enough.rows[0].ok) throw new Error('Insufficient funds');
+      if (!enough.rows[0].ok) throw new RejectedError('Insufficient funds');
       await q.query(
         `INSERT INTO holds (payment_id, amount, status) VALUES ($1, $2, 'active')`,
         [paymentId, total],
@@ -86,12 +88,12 @@ export class WalletService {
   private resolve(paymentId: string, to: 'captured' | 'released'): Promise<void> {
     return this.transaction(async (q) => {
       const found = await this.findHold(q, paymentId);
-      if (!found) throw new Error('No active hold');
+      if (!found) throw new ConflictError('No active hold');
       await this.lock(q, found.wallet_id);
       // Read again: another transaction may have resolved it before the lock.
       const hold = (await this.findHold(q, paymentId))!;
       if (hold.status === to) return;
-      if (hold.status !== 'active') throw new Error('No active hold');
+      if (hold.status !== 'active') throw new ConflictError('No active hold');
       await q.query(
         `UPDATE holds SET status = $2, resolved_at = now() WHERE payment_id = $1`,
         [paymentId, to],
@@ -103,7 +105,7 @@ export class WalletService {
 
   private async lock(q: Query, walletId: string): Promise<void> {
     const { rows } = await q.query(`SELECT id FROM wallets WHERE id = $1 FOR UPDATE`, [walletId]);
-    if (!rows.length) throw new Error('Unknown wallet');
+    if (!rows.length) throw new NotFoundError('Unknown wallet');
   }
 
   private async sum(q: Query, walletId: string): Promise<Balance> {

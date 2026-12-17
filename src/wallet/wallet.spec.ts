@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { schemaSql } from '../testing/schema';
 import { PGlite } from '@electric-sql/pglite';
 import { WalletService } from './wallet.service';
 
@@ -23,7 +23,7 @@ describe('WalletService', () => {
 
   beforeAll(async () => {
     db = new PGlite();
-    await db.exec(readFileSync('migrations/001_schema.sql', 'utf8'));
+    await db.exec(schemaSql());
     await db.exec(`
       INSERT INTO billers (code, name) VALUES ('E', 'ElectroCo');
       INSERT INTO biller_services (biller_id, code, name, required_inputs, min_amount, max_amount)

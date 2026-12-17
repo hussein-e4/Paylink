@@ -1,3 +1,5 @@
+import { ConflictError } from '../common/errors';
+
 const transitions = {
   Initiated: ['FundsHeld', 'Rejected'],
   FundsHeld: ['SentToBiller'],
@@ -14,7 +16,7 @@ export type PaymentState = keyof typeof transitions;
 export function transition(from: PaymentState, to: PaymentState): PaymentState {
   const next: readonly PaymentState[] = transitions[from];
   if (!next.includes(to)) {
-    throw new Error(`Illegal transition: ${from} -> ${to}`);
+    throw new ConflictError(`Illegal transition: ${from} -> ${to}`);
   }
   return to;
 }

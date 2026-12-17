@@ -1,10 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { createServer, Server } from 'node:http';
+import { AddressInfo } from 'node:net';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Client } from 'pg';
 import request from 'supertest';
 import { AppModule } from './app.module';
 import { setupSwagger } from './swagger';
+import { schemaSql, seedSql } from './testing/schema';
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -12,9 +14,21 @@ const url = process.env.TEST_DATABASE_URL;
 (url ? describe : describe.skip)('running application', () => {
   let app: INestApplication;
   let db: Client;
+  let mockBiller: Server;
   let ids: { account: string; wallet: string; service: string };
 
   beforeAll(async () => {
+    mockBiller = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (req.url?.startsWith('/v1/bills/')) {
+        res.end(JSON.stringify({ amountDue: '100.00', customerName: 'Test' }));
+        return;
+      }
+      res.end(JSON.stringify({ status: 'PAID', receiptNumber: 'EL-TEST' }));
+    });
+    await new Promise<void>((resolve) => mockBiller.listen(0, '127.0.0.1', resolve));
+    process.env.ELECTROCO_URL = `http://127.0.0.1:${(mockBiller.address() as AddressInfo).port}`;
+
     const admin = new Client({ connectionString: url });
     await admin.connect();
     await admin.query('DROP DATABASE IF EXISTS paylink_app_test WITH (FORCE)');
@@ -27,19 +41,21 @@ const url = process.env.TEST_DATABASE_URL;
 
     db = new Client({ connectionString: process.env.DATABASE_URL });
     await db.connect();
-    await db.query(readFileSync('migrations/001_schema.sql', 'utf8'));
+    await db.query(schemaSql());
+    await db.query(seedSql());
     await db.query(`
-      INSERT INTO billers (code, name) VALUES ('E', 'ElectroCo');
-      INSERT INTO biller_services (biller_id, code, name, required_inputs, min_amount, max_amount)
-      SELECT id, 'E1', 'Bill', '[]', 5, 10000 FROM billers;
       WITH a AS (INSERT INTO accounts (login_identifier, role, verification_level)
         VALUES ('wiring', 'customer', 'basic') RETURNING id),
       w AS (INSERT INTO wallets (account_id) SELECT id FROM a RETURNING id)
       INSERT INTO ledger_entries (wallet_id, movement_type, available_delta, held_delta, movement_key)
       SELECT id, 'topup', 500, 0, 'seed' FROM w;`);
     ids = (
-      await db.query(`SELECT w.account_id AS account, w.id AS wallet, s.id AS service
-        FROM wallets w, biller_services s`)
+      await db.query(
+        `SELECT w.account_id AS account, w.id AS wallet, s.id AS service
+         FROM wallets w, biller_services s
+         JOIN billers b ON b.id = s.biller_id
+         WHERE b.code = 'ELECTROCO'`,
+      )
     ).rows[0] as typeof ids;
 
     const moduleRef = await Test.createTestingModule({
@@ -53,6 +69,12 @@ const url = process.env.TEST_DATABASE_URL;
   afterAll(async () => {
     await app?.close();
     await db?.end();
+    await new Promise<void>((resolve) => mockBiller?.close(() => resolve()));
+  });
+
+  it('answers GET /health', async () => {
+    const res = await request(app.getHttpServer()).get('/health').expect(200);
+    expect(res.body).toEqual({ status: 'ok' });
   });
 
   it('serves the OpenAPI document', async () => {
@@ -60,7 +82,7 @@ const url = process.env.TEST_DATABASE_URL;
     expect(Object.keys(res.body.paths)).toContain('/payments');
   });
 
-  it('pays a bill through HTTP', async () => {
+  it('pays a bill through HTTP and returns 400 (not 500) on invalid requests', async () => {
     const res = await request(app.getHttpServer())
       .post('/payments')
       .set('Idempotency-Key', 'wiring-1')
@@ -68,10 +90,22 @@ const url = process.env.TEST_DATABASE_URL;
         initiatorAccountId: ids.account,
         payerWalletId: ids.wallet,
         billerServiceId: ids.service,
-        serviceInputs: { meter: '1' },
+        serviceInputs: { meterNumber: '1001' },
         amount: '100.00',
       })
       .expect(201);
-    expect(res.body.status).toBe('FundsHeld');
+    expect(res.body.status).toBe('Completed');
+
+    await request(app.getHttpServer())
+      .post('/payments')
+      .set('Idempotency-Key', 'wiring-bad')
+      .send({
+        initiatorAccountId: ids.account,
+        payerWalletId: ids.wallet,
+        billerServiceId: ids.service,
+        serviceInputs: { meterNumber: '1001' },
+        amount: 'bad',
+      })
+      .expect(400);
   });
 });
