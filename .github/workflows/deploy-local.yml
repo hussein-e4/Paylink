@@ -1,0 +1,14 @@
+name: Local Self-Hosted Deploy
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy-local:
+    runs-on: self-hosted
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy locally with health check and automatic rollback
+        run: node scripts/deploy-local.mjs

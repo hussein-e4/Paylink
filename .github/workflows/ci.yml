@@ -100,14 +100,3 @@ jobs:
       - name: Tear down CI stack
         if: always()
         run: docker compose down -v
-
-  deploy-local:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: [build-lint-test, docker]
-    runs-on: self-hosted
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Deploy locally with health check and automatic rollback
-        run: node scripts/deploy-local.mjs

@@ -118,7 +118,7 @@ Detailed in `docs/electroco-v2-change-report.md` (PR #14):
 ## 6. CI/CD Pipeline, Local Deployment & Cloud Comparison
 
 - **CI (`.github/workflows/ci.yml`):** Every push/PR runs `npm run lint` (`oxlint`), `npm run build`, `npm run test:cov` (against PostgreSQL 15 service + coverage artifact upload), and `docker compose build` + `docker compose up -d` + `/health` & `/api-json` verification.
-- **Local Deployment & Rollback on `main`:** `deploy-local` runs on a `self-hosted` runner executing `node scripts/deploy-local.mjs`, which snapshots existing `:latest` images as `:previous`, builds and starts the stack, checks `/health` and `/api-json`, and automatically runs `rollback()` (`scripts/rollback.mjs`) if health checks fail.
+- **Local Deployment & Rollback on `main`:** Local deployment runs either on-demand via `.github/workflows/deploy-local.yml` (`self-hosted` runner) or directly on a team laptop via `node scripts/deploy-local.mjs`, which snapshots existing `:latest` images as `:previous`, builds and starts the stack, checks `/health` and `/api-json`, and automatically runs `rollback()` (`scripts/rollback.mjs`) if health checks fail.
 - **Deployment Comparison (`docs/deployment-comparison.md`):** Contrasts Local Compose (\$0/mo, single-host risk) against a Cloud VM (~\$25–\$60/mo, vertical scaling) and Managed Container Service + RDS/Redis (~\$80–\$180+/mo, auto-scaling & Multi-AZ HA).
 
 ---

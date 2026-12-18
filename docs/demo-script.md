@@ -4,7 +4,7 @@
 
 1. Open your GitHub repo -> **Settings -> Actions -> Runners -> New self-hosted runner**.
 2. Choose **Windows (x64)** and run the 4 PowerShell commands GitHub shows (download, extract, `./config.cmd`, `./run.cmd`).
-3. Keep Docker Desktop running on your machine so `deploy-local` in `.github/workflows/ci.yml` can build & start `docker compose` automatically on merge to `main`.
+3. Keep Docker Desktop running on your machine so you can trigger **Actions → Local Self-Hosted Deploy → Run workflow** (`.github/workflows/deploy-local.yml`) or run `node scripts/deploy-local.mjs` directly on your laptop.
 
 ---
 
