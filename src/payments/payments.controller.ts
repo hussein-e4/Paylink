@@ -43,6 +43,14 @@ export class PaymentsController {
     return this.processor.view(reference);
   }
 
+  @Get(':reference/history')
+  @ApiOperation({ summary: 'Support search: view a payment and its full status and biller history (FR-20)' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 404, description: 'No payment with this reference' })
+  history(@Param('reference') reference: string) {
+    return this.processor.supportView(reference);
+  }
+
   @Post(':reference/requery')
   @HttpCode(200)
   @ApiOperation({ summary: 'Re-query an Unknown payment with its biller' })

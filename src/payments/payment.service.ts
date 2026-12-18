@@ -2,7 +2,7 @@ import { Decimal } from 'decimal.js';
 import { ConflictError, NotFoundError, RejectedError } from '../common/errors';
 import { parsePositiveAmount } from '../common/money';
 import { calculateFee } from '../fees/fees';
-import { BillerKind, feeConfig } from '../fees/fee.config';
+import { BillerKind, feeConfig, FeeConfig } from '../fees/fee.config';
 import { Query, Transaction, WalletService } from '../wallet/wallet.service';
 import { PaymentState, transition } from './payment-state';
 import {
@@ -31,6 +31,7 @@ export interface PaymentView extends PaymentResult {
 
 /** What the payment flow needs to know about a biller service. */
 export interface ServiceInfo {
+  billerId: string;
   billerCode: string;
   kind: BillerKind;
   active: boolean;
@@ -53,10 +54,12 @@ export class PaymentService {
     return this.transaction((q) => this.loadService(q, billerServiceId));
   }
 
-  /** Fee for an amount on a service kind, as a 2-decimal string. */
-  feeFor(kind: BillerKind, amount: string): string {
+  /** Fee for an amount on a service kind, as a 2-decimal string (honouring dynamic settings and promotions). */
+  async feeFor(kind: BillerKind, amount: string, billerId?: string): Promise<string> {
     const valid = parsePositiveAmount(amount).toFixed(2);
-    return calculateFee(kind, valid, feeConfig, this.now()).toFixed(2);
+    const now = this.now();
+    const cfg = await this.transaction((q) => this.loadFeeConfig(q, kind, billerId, now));
+    return calculateFee(kind, valid, cfg, now).toFixed(2);
   }
 
   /**
@@ -109,7 +112,8 @@ export class PaymentService {
       });
       if (rejection) return { rejection };
 
-      const fee = this.feeFor(service.kind, normalizedAmount);
+      const cfg = await this.loadFeeConfig(q, service.kind, service.billerId, now);
+      const fee = calculateFee(service.kind, normalizedAmount, cfg, now).toFixed(2);
       const total = new Decimal(normalizedAmount).plus(fee).toFixed(2);
       const inserted = await q.query<{ id: string }>(
         `INSERT INTO payments (reference, initiator_account_id, payer_wallet_id,
@@ -208,21 +212,50 @@ export class PaymentService {
 
   private async loadService(q: Query, billerServiceId: string): Promise<ServiceInfo> {
     const { rows } = await q.query<{
-      biller_code: string; kind: BillerKind; active: boolean; required_inputs: unknown;
+      biller_id: string; biller_code: string; kind: BillerKind; active: boolean; required_inputs: unknown;
     }>(
-      `SELECT b.code AS biller_code, b.kind, (b.is_active AND s.is_active) AS active,
-              s.required_inputs
+      `SELECT b.id AS biller_id, b.code AS biller_code, b.kind,
+              (b.is_active AND s.is_active) AS active, s.required_inputs
        FROM biller_services s JOIN billers b ON b.id = s.biller_id WHERE s.id = $1`,
       [billerServiceId],
     );
     if (!rows[0]) throw new NotFoundError('Unknown biller service');
     const inputs = rows[0].required_inputs;
     return {
+      billerId: rows[0].biller_id,
       billerCode: rows[0].biller_code,
       kind: rows[0].kind,
       active: rows[0].active,
       requiredInputs: Array.isArray(inputs) ? inputs.map(String) : [],
     };
+  }
+
+  private async loadFeeConfig(
+    q: Query,
+    kind: BillerKind,
+    billerId: string | undefined,
+    now: Date,
+  ): Promise<FeeConfig> {
+    const setting = await q.query<{ setting_value: Partial<FeeConfig> }>(
+      `SELECT setting_value FROM system_settings WHERE setting_key = 'fee_config'`,
+    );
+    const merged: FeeConfig = { ...feeConfig, ...setting.rows[0]?.setting_value };
+    if (billerId) {
+      const promo = await q.query<{ starts_at: Date; ends_at: Date }>(
+        `SELECT starts_at, ends_at FROM promotions
+         WHERE biller_id = $1 AND starts_at <= $2 AND ends_at >= $2
+         LIMIT 1`,
+        [billerId, now],
+      );
+      if (promo.rows[0]) {
+        merged.promotion = {
+          kind,
+          start: new Date(promo.rows[0].starts_at),
+          end: new Date(promo.rows[0].ends_at),
+        };
+      }
+    }
+    return merged;
   }
 
   private move(paymentId: string, to: PaymentState, reason: string): Promise<void> {
