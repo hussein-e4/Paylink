@@ -1,61 +1,102 @@
+import { createHmac } from 'node:crypto';
+import { Decimal } from 'decimal.js';
 import {
   BillerAdapter, BillerInputError, BillerPayment, BillerProtocolError, BillInquiry,
   PayOutcome, QueryOutcome,
 } from '../biller-adapter';
 import { httpCall, parseJson, requiredInput } from '../http';
 
-/** ElectroCo API v1: REST + JSON, amounts in pounds as decimal strings. */
+/**
+ * ElectroCo API v2:
+ * - Field names: clientTxnId, meterId, amountPiasters, paymentState, confirmationCode
+ * - Amounts move from EGP strings to integer piasters (x100)
+ * - Every request carries an HMAC-SHA256 signature over timestamp.method.path.body
+ */
 export class ElectroCoAdapter implements BillerAdapter {
   readonly code = 'ELECTROCO';
 
-  constructor(private readonly baseUrl: string) {}
+  constructor(
+    private readonly baseUrl: string,
+    private readonly signingSecret: string = process.env.ELECTROCO_SIGNING_SECRET ?? 'electroco-v2-secret',
+  ) {}
 
   async inquire(inputs: Record<string, unknown>, signal: AbortSignal): Promise<BillInquiry> {
     const meter = requiredInput(inputs, 'meterNumber');
-    const reply = await httpCall(
-      `${this.baseUrl}/v1/bills/${encodeURIComponent(meter)}`, { method: 'GET' }, signal);
+    const path = `/v2/accounts/${encodeURIComponent(meter)}/balance`;
+    const reply = await this.signedCall('GET', path, undefined, signal);
     if (reply.status === 404) throw new BillerInputError('Meter number not found');
-    const bill = parseJson<{ amountDue?: string; customerName?: string }>(reply);
-    if (!bill.amountDue) throw new BillerProtocolError('ElectroCo bill without amountDue');
-    return { amount: bill.amountDue, customerName: bill.customerName };
+    const bill = parseJson<{ duePiasters?: number; subscriberFullName?: string }>(reply);
+    if (typeof bill.duePiasters !== 'number') {
+      throw new BillerProtocolError('ElectroCo v2 bill without duePiasters');
+    }
+    return {
+      amount: new Decimal(bill.duePiasters).div(100).toFixed(2),
+      customerName: bill.subscriberFullName,
+    };
   }
 
   async pay(payment: BillerPayment, signal: AbortSignal): Promise<PayOutcome> {
-    const reply = await httpCall(`${this.baseUrl}/v1/payments`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        reference: payment.reference,
-        meterNumber: requiredInput(payment.inputs, 'meterNumber'),
-        amount: payment.amount,
-      }),
-    }, signal);
-    return this.outcome(parseJson<ElectroCoPayment>(reply));
+    const payload = JSON.stringify({
+      clientTxnId: payment.reference,
+      meterId: requiredInput(payment.inputs, 'meterNumber'),
+      amountPiasters: new Decimal(payment.amount)
+        .times(100)
+        .toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+        .toNumber(),
+    });
+    const reply = await this.signedCall('POST', '/v2/charges', payload, signal);
+    return this.outcome(parseJson<ElectroCoV2Charge>(reply));
   }
 
   async query(reference: string, signal: AbortSignal): Promise<QueryOutcome> {
-    const reply = await httpCall(
-      `${this.baseUrl}/v1/payments/${encodeURIComponent(reference)}`, { method: 'GET' }, signal);
+    const path = `/v2/charges/${encodeURIComponent(reference)}`;
+    const reply = await this.signedCall('GET', path, undefined, signal);
     if (reply.status === 404) return { kind: 'not_found' };
-    return this.outcome(parseJson<ElectroCoPayment>(reply));
+    return this.outcome(parseJson<ElectroCoV2Charge>(reply));
   }
 
-  private outcome(body: ElectroCoPayment): PayOutcome {
-    if (body.status === 'PAID') return { kind: 'confirmed', billerReference: body.receiptNumber };
-    if (body.status === 'REJECTED') {
+  private async signedCall(
+    method: 'GET' | 'POST',
+    path: string,
+    body: string | undefined,
+    signal: AbortSignal,
+  ) {
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac('sha256', this.signingSecret)
+      .update(`${timestamp}.${method}.${path}.${body ?? ''}`)
+      .digest('hex');
+
+    const headers: Record<string, string> = {
+      'x-electroco-timestamp': timestamp,
+      'x-electroco-signature': signature,
+    };
+    if (body !== undefined) headers['content-type'] = 'application/json';
+
+    const reply = await httpCall(`${this.baseUrl}${path}`, { method, headers, body }, signal);
+    if (reply.status === 401 || reply.status === 403) {
+      throw new BillerProtocolError(`ElectroCo v2 rejected signature (HTTP ${reply.status})`);
+    }
+    return reply;
+  }
+
+  private outcome(body: ElectroCoV2Charge): PayOutcome {
+    if (body.paymentState === 'SETTLED') {
+      return { kind: 'confirmed', billerReference: body.confirmationCode };
+    }
+    if (body.paymentState === 'DECLINED') {
       return {
         kind: 'refused',
-        code: body.errorCode ?? 'REJECTED',
-        reason: body.message ?? 'ElectroCo refused the payment',
+        code: body.reasonCode ?? 'DECLINED',
+        reason: body.reasonText ?? 'ElectroCo refused the payment',
       };
     }
-    throw new BillerProtocolError(`Unexpected ElectroCo status: ${String(body.status)}`);
+    throw new BillerProtocolError(`Unexpected ElectroCo v2 state: ${String(body.paymentState)}`);
   }
 }
 
-interface ElectroCoPayment {
-  status?: 'PAID' | 'REJECTED';
-  receiptNumber?: string;
-  errorCode?: string;
-  message?: string;
+interface ElectroCoV2Charge {
+  paymentState?: 'SETTLED' | 'DECLINED';
+  confirmationCode?: string;
+  reasonCode?: string;
+  reasonText?: string;
 }
