@@ -15,6 +15,18 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    container_name: paylink_redis
+    restart: always
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   migrate:
     build: .
     command: ["sh", "-c", "node scripts/migrate.js && node scripts/seed.js"]
@@ -83,12 +95,16 @@ services:
     environment:
       DATABASE_URL: postgresql://paylink:paylink_secret@db:5432/paylink_db?schema=public
       PORT: 3000
+      REDIS_URL: redis://redis:6379
+      EVENT_CONSUME_LOCAL: "false"
       ELECTROCO_URL: http://electroco:4001
       AQUACO_URL: http://aquaco:4002
       TOPUPNET_URL: http://topupnet:4003
       PUBLIC_BASE_URL: http://app:3000
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
@@ -103,3 +119,20 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+
+  worker:
+    build: .
+    container_name: paylink_worker
+    restart: always
+    command: ["node", "dist/worker"]
+    environment:
+      DATABASE_URL: postgresql://paylink:paylink_secret@db:5432/paylink_db?schema=public
+      REDIS_URL: redis://redis:6379
+      SMS_PROVIDER_DOWN: ${SMS_PROVIDER_DOWN:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
