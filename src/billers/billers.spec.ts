@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { AquaCoAdapter } from './aquaco/aquaco.adapter';
@@ -30,35 +31,48 @@ async function startServer(
 }
 
 describe('Biller adapters and factory', () => {
-  it('ElectroCoAdapter handles JSON inquiry, payment and re-query', async () => {
+  it('ElectroCoAdapter handles v2 JSON fields, piasters and HMAC-signed requests', async () => {
+    const secret = 'test-electroco-secret';
     const srv = await startServer(async (req, res) => {
-      if (req.method === 'GET' && req.url === '/v1/bills/1001') {
+      const body = await readBody(req);
+      const ts = req.headers['x-electroco-timestamp'];
+      const sig = req.headers['x-electroco-signature'];
+      if (typeof ts !== 'string') throw new Error('missing timestamp');
+      const expected = createHmac('sha256', secret)
+        .update(`${ts}.${req.method}.${req.url}.${body}`)
+        .digest('hex');
+      expect(sig).toBe(expected);
+
+      if (req.method === 'GET' && req.url === '/v2/accounts/1001/balance') {
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ amountDue: '350.00', customerName: 'Sara' }));
+        res.end(JSON.stringify({ meterId: '1001', duePiasters: 35050, subscriberFullName: 'Sara' }));
         return;
       }
-      if (req.method === 'POST' && req.url === '/v1/payments') {
-        const body = JSON.parse(await readBody(req));
-        expect(body).toEqual({ reference: 'ref-1', meterNumber: '1001', amount: '350.00' });
+      if (req.method === 'POST' && req.url === '/v2/charges') {
+        expect(JSON.parse(body)).toEqual({
+          clientTxnId: 'ref-1',
+          meterId: '1001',
+          amountPiasters: 35050,
+        });
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ status: 'PAID', receiptNumber: 'EL-99' }));
+        res.end(JSON.stringify({ paymentState: 'SETTLED', confirmationCode: 'EL-99' }));
         return;
       }
-      if (req.method === 'GET' && req.url === '/v1/payments/missing') {
+      if (req.method === 'GET' && req.url === '/v2/charges/missing') {
         res.writeHead(404);
         res.end('{}');
       }
     });
 
     try {
-      const adapter = new ElectroCoAdapter(srv.url);
+      const adapter = new ElectroCoAdapter(srv.url, secret);
       const signal = AbortSignal.timeout(2000);
       expect(await adapter.inquire({ meterNumber: '1001' }, signal)).toEqual({
-        amount: '350.00',
+        amount: '350.50',
         customerName: 'Sara',
       });
       expect(
-        await adapter.pay({ reference: 'ref-1', inputs: { meterNumber: '1001' }, amount: '350.00' }, signal),
+        await adapter.pay({ reference: 'ref-1', inputs: { meterNumber: '1001' }, amount: '350.50' }, signal),
       ).toEqual({ kind: 'confirmed', billerReference: 'EL-99' });
       expect(await adapter.query('missing', signal)).toEqual({ kind: 'not_found' });
     } finally {

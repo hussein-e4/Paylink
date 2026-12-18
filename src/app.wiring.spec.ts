@@ -20,11 +20,11 @@ const url = process.env.TEST_DATABASE_URL;
   beforeAll(async () => {
     mockBiller = createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' });
-      if (req.url?.startsWith('/v1/bills/')) {
-        res.end(JSON.stringify({ amountDue: '100.00', customerName: 'Test' }));
+      if (req.url?.startsWith('/v2/accounts/')) {
+        res.end(JSON.stringify({ meterId: '1001', duePiasters: 10000, subscriberFullName: 'Test' }));
         return;
       }
-      res.end(JSON.stringify({ status: 'PAID', receiptNumber: 'EL-TEST' }));
+      res.end(JSON.stringify({ paymentState: 'SETTLED', confirmationCode: 'EL2-TEST' }));
     });
     await new Promise<void>((resolve) => mockBiller.listen(0, '127.0.0.1', resolve));
     process.env.ELECTROCO_URL = `http://127.0.0.1:${(mockBiller.address() as AddressInfo).port}`;
