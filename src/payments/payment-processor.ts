@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Decimal } from 'decimal.js';
 import { NotFoundError, RejectedError, UnavailableError } from '../common/errors';
+import { EventBus, InProcessEventBus } from '../events/event-bus';
 import {
   BillerInputError, BillerProtocolError, BillerUnreachableError, PayOutcome, QueryOutcome,
 } from '../billers/biller-adapter';
@@ -44,11 +45,15 @@ interface PaymentRow {
   reference: string;
   status: PaymentState;
   amount: string;
+  fee: string;
+  initiator_account_id: string;
   service_inputs: Record<string, unknown>;
   retry_count: number;
   sent_at: Date | null;
   biller_code: string;
 }
+
+const AGENT_COMMISSION_RATE = '0.40';
 
 /**
  * Orchestrates steps 5-7 of a payment: hold, call the biller through its adapter,
@@ -64,6 +69,7 @@ export class PaymentProcessor {
     private readonly billers: BillerAdapterFactory,
     private readonly config: BillerConfig,
     private readonly now: () => Date = () => new Date(),
+    private readonly bus: EventBus = new InProcessEventBus(),
   ) {}
 
   /** Bill inquiry (FR-8): amount from the biller, plus fee and total. */
@@ -83,7 +89,7 @@ export class PaymentProcessor {
     }
     const due = bill.amount ?? amount;
     if (!due) throw new RejectedError('amount is required for this service');
-    const fee = this.payments.feeFor(service.kind, due);
+    const fee = await this.payments.feeFor(service.kind, due, service.billerId);
     return {
       amount: new Decimal(due).toFixed(2),
       fee,
@@ -205,6 +211,48 @@ export class PaymentProcessor {
     };
   }
 
+  /** Full payment history for support employees (FR-20). */
+  async supportView(reference: string) {
+    const payment = await this.payments.findByReference(reference);
+    if (!payment) throw new NotFoundError('Payment not found');
+    const { rows: ids } = await this.transaction((q) =>
+      q.query<{ id: string; billerCode: string; createdAt: Date; sentAt: Date | null; billerReference: string | null }>(
+        `SELECT p.id, b.code AS "billerCode", p.created_at AS "createdAt",
+                p.sent_at AS "sentAt", p.biller_reference AS "billerReference"
+         FROM payments p
+         JOIN biller_services s ON s.id = p.biller_service_id
+         JOIN billers b ON b.id = s.biller_id
+         WHERE p.reference = $1`,
+        [reference],
+      ),
+    );
+    const id = ids[0].id;
+    const history = await this.transaction((q) =>
+      q.query(
+        `SELECT from_status AS "fromStatus", to_status AS "toStatus", reason, occurred_at AS "occurredAt"
+         FROM payment_status_history WHERE payment_id = $1 ORDER BY occurred_at, id`,
+        [id],
+      ),
+    );
+    const interactions = await this.transaction((q) =>
+      q.query(
+        `SELECT interaction_type AS "interactionType", outcome, external_reference AS "externalReference",
+                occurred_at AS "occurredAt"
+         FROM biller_interactions WHERE payment_id = $1 ORDER BY occurred_at, id`,
+        [id],
+      ),
+    );
+    return {
+      ...payment,
+      billerCode: ids[0].billerCode,
+      billerReference: ids[0].billerReference,
+      createdAt: ids[0].createdAt,
+      sentAt: ids[0].sentAt,
+      history: history.rows,
+      interactions: interactions.rows,
+    };
+  }
+
   /** Applies a final biller answer. Returns false if the payment was already settled. */
   private async apply(id: string, outcome: PayOutcome, source: string): Promise<boolean> {
     if (outcome.kind === 'pending') return false;
@@ -215,6 +263,18 @@ export class PaymentProcessor {
       await this.transaction((q) =>
         q.query(`UPDATE payments SET biller_reference = $2, next_retry_at = NULL WHERE id = $1`,
           [id, outcome.billerReference ?? null]));
+      const info = await this.loadById(id);
+      await this.creditAgentCommission(info);
+      await this.bus.publish({
+        type: 'payment.completed',
+        paymentId: id,
+        reference: info.reference,
+        initiatorAccountId: info.initiator_account_id,
+        amount: info.amount,
+        fee: info.fee,
+        billerCode: info.biller_code,
+        occurredAt: this.now().toISOString(),
+      });
       return true;
     }
     const won = await this.payments.advance(
@@ -225,7 +285,41 @@ export class PaymentProcessor {
         [id, outcome.reason]));
     await this.wallets.release(id);
     await this.payments.advance(id, ['Failed'], 'Refunded', 'hold released to the wallet');
+    const info = await this.loadById(id);
+    await this.bus.publish({
+      type: 'payment.failed',
+      paymentId: id,
+      reference: info.reference,
+      initiatorAccountId: info.initiator_account_id,
+      amount: info.amount,
+      reason: outcome.reason,
+      billerCode: info.biller_code,
+      occurredAt: this.now().toISOString(),
+    });
     return true;
+  }
+
+  private async creditAgentCommission(p: PaymentRow): Promise<void> {
+    const fee = new Decimal(p.fee);
+    if (fee.lte(0)) return;
+    const { rows } = await this.transaction((q) =>
+      q.query<{ role: string; wallet_id: string }>(
+        `SELECT a.role, w.id AS wallet_id
+         FROM accounts a JOIN wallets w ON w.account_id = a.id
+         WHERE a.id = $1`,
+        [p.initiator_account_id],
+      ),
+    );
+    if (!rows[0] || rows[0].role !== 'agent') return;
+    const rateSetting = await this.transaction((q) =>
+      q.query<{ setting_value: { rate?: string } }>(
+        `SELECT setting_value FROM system_settings WHERE setting_key = 'agent_commission'`,
+      ),
+    );
+    const rate = rateSetting.rows[0]?.setting_value?.rate ?? AGENT_COMMISSION_RATE;
+    const commission = fee.times(rate).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    if (commission.lte(0)) return;
+    await this.wallets.creditCommission(p.id, rows[0].wallet_id, commission.toFixed(2), rate);
   }
 
   private async markUnknown(id: string, why: string): Promise<void> {
@@ -251,13 +345,31 @@ export class PaymentProcessor {
   private async load(reference: string): Promise<PaymentRow> {
     const { rows } = await this.transaction((q) =>
       q.query<PaymentRow>(
-        `SELECT p.id, p.reference, p.status, p.amount::text, p.service_inputs,
+        `SELECT p.id, p.reference, p.status, p.amount::text, p.fee::text,
+                p.initiator_account_id, p.service_inputs,
                 p.retry_count, p.sent_at, b.code AS biller_code
          FROM payments p
          JOIN biller_services s ON s.id = p.biller_service_id
          JOIN billers b ON b.id = s.biller_id
          WHERE p.reference = $1`,
         [reference],
+      ),
+    );
+    if (!rows[0]) throw new NotFoundError('Payment not found');
+    return rows[0];
+  }
+
+  private async loadById(id: string): Promise<PaymentRow> {
+    const { rows } = await this.transaction((q) =>
+      q.query<PaymentRow>(
+        `SELECT p.id, p.reference, p.status, p.amount::text, p.fee::text,
+                p.initiator_account_id, p.service_inputs,
+                p.retry_count, p.sent_at, b.code AS biller_code
+         FROM payments p
+         JOIN biller_services s ON s.id = p.biller_service_id
+         JOIN billers b ON b.id = s.biller_id
+         WHERE p.id = $1`,
+        [id],
       ),
     );
     if (!rows[0]) throw new NotFoundError('Payment not found');

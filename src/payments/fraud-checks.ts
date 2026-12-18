@@ -29,14 +29,27 @@ export async function runChecks(checks: Check[], ctx: CheckContext): Promise<Rej
   return null;
 }
 
-export const singleLimit: Check = async ({ q, billerServiceId, amount }) => {
+export const singleLimit: Check = async ({ q, initiatorAccountId, billerServiceId, amount }) => {
   const { rows } = await q.query<{ min: string; max: string }>(
-    `SELECT min_amount::text AS min, max_amount::text AS max
-     FROM biller_services WHERE id = $1`,
+    `SELECT s.min_amount::text AS min, s.max_amount::text AS max
+     FROM biller_services s WHERE s.id = $1`,
     [billerServiceId],
   );
-  if (new Decimal(amount).lt(rows[0].min)) return { message: 'Amount below minimum' };
-  if (new Decimal(amount).gt(rows[0].max)) return { message: 'Amount above single payment limit' };
+  const rules = await q.query<{ min: string; max: string }>(
+    `SELECT r.min_single_payment::text AS min, r.max_single_payment::text AS max
+     FROM accounts a
+     JOIN payment_limit_rules r ON r.verification_level = COALESCE(a.verification_level, 'basic')
+     WHERE a.id = $1`,
+    [initiatorAccountId],
+  );
+  const min = rules.rows[0]
+    ? Decimal.max(rows[0].min, rules.rows[0].min)
+    : new Decimal(rows[0].min);
+  const max = rules.rows[0]
+    ? Decimal.min(rows[0].max, rules.rows[0].max)
+    : new Decimal(rows[0].max);
+  if (new Decimal(amount).lt(min)) return { message: 'Amount below minimum' };
+  if (new Decimal(amount).gt(max)) return { message: 'Amount above single payment limit' };
   return null;
 };
 
@@ -70,13 +83,18 @@ export const velocity: Check = async ({ q, initiatorAccountId, now }) => {
 
 export const dailyLimit: Check = async ({ q, initiatorAccountId, amount, now }) => {
   const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const acct = await q.query<{ verification_level: string | null }>(
-    `SELECT verification_level FROM accounts WHERE id = $1`,
+  const acct = await q.query<{ verification_level: string | null; daily_limit: string | null }>(
+    `SELECT a.verification_level, r.daily_limit::text
+     FROM accounts a
+     LEFT JOIN payment_limit_rules r
+       ON r.verification_level = COALESCE(a.verification_level, 'basic')
+     WHERE a.id = $1`,
     [initiatorAccountId],
   );
-  const limit = acct.rows[0].verification_level === 'verified'
+  const fallback = acct.rows[0].verification_level === 'verified'
     ? DAILY_LIMITS.verified
     : DAILY_LIMITS.basic;
+  const limit = acct.rows[0].daily_limit ?? fallback;
   const { rows } = await q.query<{ total: string }>(
     `SELECT COALESCE(SUM(amount), 0)::text AS total FROM payments
      WHERE initiator_account_id = $1 AND created_at >= $2 AND status <> 'Rejected'`,
