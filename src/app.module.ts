@@ -4,9 +4,10 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 import { PaymentsModule } from './payments/payments.module';
+import { AccountsModule } from './accounts/accounts.module'; // Hazem Edits to import { ConfigModule } from '@nestjs/config'; for environment variables
 
 @Module({
-  imports: [PaymentsModule],
+  imports: [PaymentsModule, AccountsModule],
   controllers: [AppController],
   providers: [
     AppService,
