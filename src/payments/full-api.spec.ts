@@ -5,7 +5,6 @@ import { PGlite } from '@electric-sql/pglite';
 import request from 'supertest';
 import { AdminController } from '../admin/admin.controller';
 import { AppController } from '../app.controller';
-import { AppService } from '../app.service';
 import { BillerAdapter } from '../billers/biller-adapter';
 import { BillerAdapterFactory } from '../billers/biller-adapter.factory';
 import { billerConfigFromEnv } from '../billers/biller.config';
@@ -45,11 +44,28 @@ describe('Full REST API & OpenAPI coverage (20+ endpoints)', () => {
       pay: async () => ({ kind: 'confirmed', billerReference: 'EL-FULL' }),
       query: async () => ({ kind: 'not_found' }),
     };
+    const topup: BillerAdapter = {
+      code: 'TOPUPNET',
+      inquire: async () => ({ amount: null }),
+      pay: async () => ({ kind: 'pending' }),
+      query: async () => ({ kind: 'pending' }),
+      parseCallback: (body) => {
+        const b = body as { eventId: string; reference: string; status: string };
+        return {
+          eventId: b.eventId,
+          reference: b.reference,
+          outcome:
+            b.status === 'success'
+              ? { kind: 'confirmed', billerReference: 'TU-1' }
+              : { kind: 'refused', code: 'FAIL', reason: 'Failed' },
+        };
+      },
+    };
     const processor = new PaymentProcessor(
       tx,
       payments,
       wallets,
-      BillerAdapterFactory.of(config, [electro]),
+      BillerAdapterFactory.of(config, [electro, topup]),
       config,
       () => new Date(),
       bus,
@@ -71,7 +87,6 @@ describe('Full REST API & OpenAPI coverage (20+ endpoints)', () => {
         AdminController,
       ],
       providers: [
-        AppService,
         { provide: 'PG_TRANSACTION', useValue: tx },
         { provide: WalletService, useValue: wallets },
         { provide: PaymentProcessor, useValue: processor },
@@ -100,7 +115,25 @@ describe('Full REST API & OpenAPI coverage (20+ endpoints)', () => {
     expect(endpoints.length).toBeGreaterThanOrEqual(20);
   });
 
-  it('supports end-to-end account, wallet, payment, notification, reconciliation, support and admin flows', async () => {
+  it('returns 4xx instead of 500 for missing idempotency key, invalid inputs and unknown IDs', async () => {
+    const server = app.getHttpServer();
+    await request(server).get('/health').expect(200, { status: 'ok' });
+    await request(server).post('/payments').send({}).expect(400);
+    await request(server)
+      .post('/payments')
+      .set('Idempotency-Key', `bad-${Math.random()}`)
+      .send({
+        initiatorAccountId: 'not-a-uuid',
+        payerWalletId: 'not-a-uuid',
+        billerServiceId: 'not-a-uuid',
+        serviceInputs: {},
+        amount: 'bad',
+      })
+      .expect(400);
+    await request(server).get('/payments/does-not-exist').expect(404);
+  });
+
+  it('supports end-to-end account, wallet, payment, callback, notification, reconciliation, support and admin flows', async () => {
     const server = app.getHttpServer();
 
     // 1. Register customer (FR-1) and upgrade to verified (FR-2)
@@ -126,22 +159,43 @@ describe('Full REST API & OpenAPI coverage (20+ endpoints)', () => {
     const txns = await request(server).get(`/wallets/${walletId}/transactions`).expect(200);
     expect(txns.body).toHaveLength(1);
 
-    // 3. List billers (FR-7) and pay a bill (FR-9)
+    // 3. List billers (FR-7) and pay a bill idempotently (FR-9, FR-10)
     const billers = await request(server).get('/billers').expect(200);
     const electroSvc = billers.body.find((b: { billerCode: string }) => b.billerCode === 'ELECTROCO').serviceId;
+    const topupSvc = billers.body.find((b: { billerCode: string }) => b.billerCode === 'TOPUPNET').serviceId;
 
-    const paid = await request(server)
+    const payKey = `p-${Math.random()}`;
+    const payBody = {
+      initiatorAccountId: accountId,
+      payerWalletId: walletId,
+      billerServiceId: electroSvc,
+      serviceInputs: { meterNumber: '1001' },
+      amount: '200.00',
+    };
+    const paid = await request(server).post('/payments').set('Idempotency-Key', payKey).send(payBody).expect(201);
+    const repeated = await request(server).post('/payments').set('Idempotency-Key', payKey).send(payBody).expect(201);
+    expect(paid.body.status).toBe('Completed');
+    expect(repeated.body.reference).toBe(paid.body.reference);
+
+    // 3b. Async TopUpNet callback completes once and ignores duplicates (FR-14)
+    const topupPay = await request(server)
       .post('/payments')
-      .set('Idempotency-Key', `p-${Math.random()}`)
+      .set('Idempotency-Key', `topup-${Math.random()}`)
       .send({
         initiatorAccountId: accountId,
         payerWalletId: walletId,
-        billerServiceId: electroSvc,
-        serviceInputs: { meterNumber: '1001' },
-        amount: '200.00',
+        billerServiceId: topupSvc,
+        serviceInputs: { phoneNumber: '01000000000' },
+        amount: '50.00',
       })
       .expect(201);
-    expect(paid.body.status).toBe('Completed');
+    expect(topupPay.body.status).toBe('SentToBiller');
+
+    const cb = { eventId: `e-${Math.random()}`, reference: topupPay.body.reference, status: 'success' };
+    const cb1 = await request(server).post('/billers/TOPUPNET/callback').send(cb).expect(200);
+    const cb2 = await request(server).post('/billers/TOPUPNET/callback').send(cb).expect(200);
+    expect(cb1.body).toEqual({ status: 'applied' });
+    expect(cb2.body).toEqual({ status: 'duplicate' });
 
     // 4. Support searches payment history (FR-20) and checks notifications (FR-22)
     const hist = await request(server).get(`/payments/${paid.body.reference}/history`).expect(200);
@@ -178,8 +232,8 @@ describe('Full REST API & OpenAPI coverage (20+ endpoints)', () => {
     expect(inquiry.body.fee).toBe('3.00');
 
     const report = await request(server).get('/admin/reports/daily').expect(200);
-    expect(report.body.completedCount).toBe(1);
-    expect(report.body.feesEarned).toBe('2.50');
+    expect(report.body.completedCount).toBe(2);
+    expect(report.body.feesEarned).toBe('3.50');
 
     const logs = await request(server).get('/admin/audit-logs').expect(200);
     expect(logs.body.length).toBeGreaterThanOrEqual(3);
