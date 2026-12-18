@@ -16,6 +16,19 @@ That starts PostgreSQL 15, runs migrations & biller seeds, starts Redis 7, the 3
 - **Health check:** `GET http://localhost:3000/health`
 - **Swagger / OpenAPI docs:** `http://localhost:3000/api` (JSON at `/api-json`)
 
+## Run Without Docker (Local Node.js + PostgreSQL / Neon)
+
+If Docker is unavailable, Redis is optional (PayLink falls back to `InProcessEventBus`). See the full step-by-step guide in [`docs/run-without-docker.md`](docs/run-without-docker.md), or run:
+
+```powershell
+npm ci
+$env:DATABASE_URL='postgresql://postgres:YOUR_PASSWORD@localhost:5432/paylink_db'
+node scripts/migrate.js
+node scripts/seed.js
+# In 3 separate terminals: node mocks/electroco.mjs | node mocks/aquaco.mjs | node mocks/topupnet.mjs
+npm run start:dev
+```
+
 ## Run Tests & Coverage Locally
 
 ```bash
@@ -49,3 +62,4 @@ node scripts/rollback.mjs       # Restores :previous images if a release fails
 - `docs/quality-analysis.md` & `docs/deployment-comparison.md`
 - `docs/electroco-v2-change-report.md` & `docs/prompt-log.md`
 - `docs/final-report.md` & `docs/demo-script.md`
+- `docs/run-without-docker.md` — Full guide to running PayLink without Docker (Neon or local PostgreSQL)
