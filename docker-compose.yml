@@ -88,6 +88,7 @@ services:
 
   app:
     build: .
+    image: paylink-app:latest
     container_name: paylink_app
     restart: always
     ports:
@@ -122,6 +123,7 @@ services:
 
   worker:
     build: .
+    image: paylink-worker:latest
     container_name: paylink_worker
     restart: always
     command: ["node", "dist/worker"]
