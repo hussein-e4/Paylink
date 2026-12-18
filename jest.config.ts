@@ -20,9 +20,23 @@ const config: Config = {
   moduleNameMapper: pathsToModuleNameMapper(paths, { prefix: '<rootDir>/' }),
   collectCoverageFrom: [
     'src/**/*.(t|j)s',
-    'libs/**/*.(t|j)s',
-    'apps/**/*.(t|j)s',
+    '!src/main.ts',
+    '!src/worker.ts',
+    '!src/swagger.ts',
+    '!src/testing/**',
   ],
+  coverageReporters: ['text', 'text-summary', 'json-summary', 'lcov'],
+  coverageThreshold: {
+    global: {
+      lines: 70,
+    },
+    './src/fees/': { lines: 70 },
+    './src/wallet/': { lines: 70 },
+    './src/payments/': { lines: 70 },
+    './src/notifications/': { lines: 70 },
+    './src/reconciliation/': { lines: 70 },
+    './src/billers/': { lines: 70 },
+  },
   coverageDirectory: './coverage',
   testEnvironment: 'node',
 };
