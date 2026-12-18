@@ -11,10 +11,17 @@
 ## B. Demo Video Script (Target: ~7–8 Minutes)
 
 ### Part 1 — Start Stack & Health Check (0:00 – 1:15)
-Show terminal & Docker running, open Swagger at `http://localhost:3000/api`:
+Show the running stack (either Docker Compose or local Node.js + PostgreSQL without Docker — see `docs/run-without-docker.md`), then open Swagger at `http://localhost:3000/api`:
 ```powershell
+# With Docker:
 docker compose ps
-curl.exe -s http://localhost:3000/health
+# Without Docker (4 terminals: 3 mocks + app):
+#   node mocks/electroco.mjs
+#   node mocks/aquaco.mjs
+#   node mocks/topupnet.mjs
+#   $env:DATABASE_URL='postgresql://postgres:YOUR_PASSWORD@localhost:5432/paylink_db'; npm run start:dev
+
+Invoke-RestMethod http://localhost:3000/health
 ```
 
 ### Part 2 — Pay a Bill Through ElectroCo v2 Mock (1:15 – 3:30)
