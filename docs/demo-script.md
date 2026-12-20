@@ -28,7 +28,7 @@ Invoke-RestMethod http://localhost:3000/health
 Run these in PowerShell to register a customer, upgrade to `verified`, top up `1000.00 EGP`, inquire a bill, pay `350.00 EGP` (signed ElectroCo v2 request in piasters), and show balance + notifications:
 
 ```powershell
-$acct = Invoke-RestMethod -Method Post http://localhost:3000/accounts -ContentType 'application/json' -Body '{"loginIdentifier":"sara.demo@paylink.eg","role":"customer"}'
+$acct = Invoke-RestMethod -Method Post http://localhost:3000/accounts -ContentType 'application/json' -Body '{"loginIdentifier":"omar.demo@paylink.eg","role":"customer"}'
 $acct
 
 Invoke-RestMethod -Method Patch "http://localhost:3000/accounts/$($acct.accountId)/verify"
