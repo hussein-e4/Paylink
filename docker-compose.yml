@@ -8,7 +8,9 @@ services:
       POSTGRES_PASSWORD: paylink_secret
       POSTGRES_DB: paylink_db
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U paylink -d paylink_db"]
       interval: 5s
@@ -29,6 +31,7 @@ services:
 
   migrate:
     build: .
+    image: paylink-app:latest
     command: ["sh", "-c", "node scripts/migrate.js && node scripts/seed.js"]
     environment:
       DATABASE_URL: postgresql://paylink:paylink_secret@db:5432/paylink_db
@@ -40,6 +43,7 @@ services:
     build:
       context: .
       dockerfile: mocks/Dockerfile
+    image: paylink-mocks:latest
     container_name: paylink_mock_electroco
     command: ["node", "electroco.mjs"]
     environment:
@@ -56,6 +60,7 @@ services:
     build:
       context: .
       dockerfile: mocks/Dockerfile
+    image: paylink-mocks:latest
     container_name: paylink_mock_aquaco
     command: ["node", "aquaco.mjs"]
     environment:
@@ -73,6 +78,7 @@ services:
     build:
       context: .
       dockerfile: mocks/Dockerfile
+    image: paylink-mocks:latest
     container_name: paylink_mock_topupnet
     command: ["node", "topupnet.mjs"]
     environment:
@@ -138,3 +144,6 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+
+volumes:
+  pgdata:
