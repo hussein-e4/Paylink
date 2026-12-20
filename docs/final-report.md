@@ -10,10 +10,8 @@
 
 | Phase | Requirements & Product Lead | Quality & DevOps Lead | Architecture Lead |
 |---|---|---|---|
-| **Phase 1** | Omar Mohamed | Hussein Mahmoud | Hazem |
-| **Phase 2** | Hussein Mahmoud | Omar Mohamed | Omar Mohamed / Hazem |
-
-*(Confirm final member rotation names above before exporting to PDF.)*
+| **Phase 1** | Hussien Mahmoud | Omar Mohamed Ahmed | Hazem Mahmoud *(Prompt Log: TengTeng Aguek TengTeng)* |
+| **Phase 2** | Hussien Mahmoud | Omar Mohamed Ahmed | Hazem Mahmoud / Omar Mohamed Ahmed |
 
 ---
 
